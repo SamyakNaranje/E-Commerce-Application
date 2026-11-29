@@ -19,9 +19,14 @@ type productInput struct {
 }
 func (h Catalog) List(c *gin.Context){
  q:=h.DB.WithContext(c.Request.Context()).Model(&models.Product{}).Where("active = ?",true)
- if s:=strings.TrimSpace(c.Query("search"));s!="" {q=q.Where("name ILIKE ? OR description ILIKE ?","%"+s+"%","%"+s+"%")}
+ if s:=strings.TrimSpace(c.Query("search"));s!="" {if len(s)>200 {c.JSON(400,gin.H{"error":"Search must be at most 200 characters"});return}; for _,word:=range strings.Fields(s){pattern:="%"+word+"%";q=q.Where("(name ILIKE ? OR description ILIKE ? OR sku ILIKE ?)",pattern,pattern,pattern)}}
  if s:=c.Query("category_id");s!="" {id,e:=strconv.ParseUint(s,10,64);if e!=nil {c.JSON(400,gin.H{"error":"invalid category"});return};q=q.Where("category_id = ?",id)}
- sort:=map[string]string{"price_asc":"price_paise ASC, id ASC","price_desc":"price_paise DESC, id ASC","name":"name ASC, id ASC"}[c.Query("sort")]
+ for _,filter:=range []struct{key,condition string}{{"min_price","price_paise >= ?"},{"max_price","price_paise <= ?"}}{
+ if raw:=c.Query(filter.key);raw!=""{v,e:=strconv.ParseInt(raw,10,64);if e!=nil||v<0||v>1000000000{c.JSON(400,gin.H{"error":"Invalid price filter (use paise)"});return};q=q.Where(filter.condition,v)}
+ }
+ if raw:=c.Query("in_stock");raw!=""{v,e:=strconv.ParseBool(raw);if e!=nil{c.JSON(400,gin.H{"error":"Invalid stock filter"});return};if v{q=q.Where("EXISTS (SELECT 1 FROM inventories WHERE inventories.product_id = products.id AND quantity > 0)")}}
+ if raw:=c.Query("min_rating");raw!=""{v,e:=strconv.Atoi(raw);if e!=nil||v<1||v>5{c.JSON(400,gin.H{"error":"Rating must be between 1 and 5"});return};q=q.Where("(SELECT AVG(rating) FROM reviews WHERE reviews.product_id = products.id AND hidden = false) >= ?",v)}
+ sort:=map[string]string{"price_asc":"price_paise ASC, id ASC","price_desc":"price_paise DESC, id ASC","name":"name ASC, id ASC","newest":"id DESC","rating":"(SELECT COALESCE(AVG(rating),0) FROM reviews WHERE reviews.product_id = products.id AND hidden = false) DESC, id DESC"}[c.Query("sort")]
  if sort=="" {sort="id DESC"}
  page,e:=strconv.Atoi(c.DefaultQuery("page","1"));if e!=nil || page<1 || page>100000 {c.JSON(400,gin.H{"error":"invalid page"});return}
  var total int64
