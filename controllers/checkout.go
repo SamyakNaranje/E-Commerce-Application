@@ -17,6 +17,27 @@ var errDeliveryArea=errors.New("delivery address outside service area")
 type minimumDeliveryOrder int64
 func (amount minimumDeliveryOrder) Error() string {return fmt.Sprintf("Home delivery requires an order of at least ₹%.2f. Free shop pickup is available.",float64(amount)/100)}
 var errCheckout=errors.New("cart, address, coupon or stock invalid")
+func (h Checkout) CouponPreview(c *gin.Context) {
+ var in struct{Code string `json:"code" binding:"required,max=80"`}
+ if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Code)=="" {
+  c.JSON(400,gin.H{"error":"Enter a coupon code."});return
+ }
+ code:=strings.ToUpper(strings.TrimSpace(in.Code))
+ percent,err:=checkoutCouponPercent(h.DB.WithContext(c.Request.Context()),code)
+ if errors.Is(err,gorm.ErrRecordNotFound)||errors.Is(err,errCheckout) {
+  c.JSON(404,gin.H{"error":"This coupon is invalid or expired."});return
+ }
+ if err!=nil{catalogError(c,err);return}
+ c.JSON(200,gin.H{"code":code,"percent":percent})
+}
+
+func checkoutCouponPercent(db *gorm.DB, code string) (int64,error) {
+ var coupon models.Coupon
+ if err:=db.Where("code = ? AND active = ? AND expires_at > ?",code,true,time.Now()).First(&coupon).Error;err!=nil{return 0,err}
+ if coupon.DiscountPercent<1 || coupon.DiscountPercent>100{return 0,errCheckout}
+ return coupon.DiscountPercent,nil
+}
+
 func (h Checkout) Place(c *gin.Context){
  var in struct{
  AddressID uint64 `json:"address_id"`
@@ -31,7 +52,7 @@ func (h Checkout) Place(c *gin.Context){
  if c.ShouldBindJSON(&in)!=nil{c.JSON(400,gin.H{"error":"invalid checkout"});return}
  if in.Fulfillment=="" {in.Fulfillment="delivery"}
  in.Recipient=strings.TrimSpace(in.Recipient)
- if in.Recipient=="" {in.Recipient=c.MustGet("user").(models.User).Name}
+ if in.Fulfillment=="pickup" && in.Recipient=="" {in.Recipient=c.MustGet("user").(models.User).Name}
  in.Phone=strings.TrimSpace(in.Phone)
  if (in.Fulfillment=="delivery" && in.AddressID==0) || (in.Fulfillment=="pickup" && (in.Recipient=="" || !phonePattern.MatchString(in.Phone))) {
   c.JSON(400,gin.H{"error":"Enter a delivery address or a name and mobile number for pickup."})
@@ -56,7 +77,9 @@ func (h Checkout) Place(c *gin.Context){
   var e error
   quote,e=distanceQuote(in.deliveryPoint,area.ChargePaise)
   if e!=nil { return e }
-  address=fmt.Sprintf("%s, %s, %s, %s, %s",addr.Recipient,addr.Phone,addr.Line,addr.City,addr.PostalCode)
+  recipient:=in.Recipient
+  if recipient=="" {recipient=addr.Recipient}
+  address=fmt.Sprintf("%s, %s, %s, %s, %s",recipient,addr.Phone,addr.Line,addr.City,addr.PostalCode)
  }
  var cart []models.CartItem
  if e:=tx.Where("user_id = ?",uid).Order("product_id ASC").Find(&cart).Error;e!=nil{return e}
@@ -80,10 +103,9 @@ func (h Checkout) Place(c *gin.Context){
  var discount int64
  code:=strings.ToUpper(strings.TrimSpace(in.Coupon))
  if code!=""{
- var coupon models.Coupon
- if e:=tx.Where("code = ? AND active = ? AND expires_at > ?",code,true,time.Now()).First(&coupon).Error;e!=nil{return e}
- if coupon.DiscountPercent<1 || coupon.DiscountPercent>100{return errCheckout}
- discount=subtotal*coupon.DiscountPercent/100
+ percent,err:=checkoutCouponPercent(tx,code)
+ if err!=nil{return err}
+ discount=subtotal*percent/100
  }
  order=models.Order{UserID:uid,CheckoutKey:in.Key,Status:"pending",TotalPaise:subtotal-discount+quote.Charge,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address}
  if e:=tx.Create(&order).Error;e!=nil{return e}

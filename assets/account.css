@@ -10,7 +10,16 @@ form,nav{display:flex;flex-wrap:wrap;gap:8px}
 article{border:1px solid #edddd9;padding:12px;border-radius:8px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere}
 #message,a{color:#762941}
-#message:empty{display:none}
+#message:empty,#login-error:empty{display:none}
+#login-error{margin:0;padding:.65rem .8rem;border:1px solid #ecd4d9;border-radius:8px;background:#fff4f6;color:#762941;font-size:.9rem}
+#login [aria-invalid="true"]{border-color:#a83257}
+@media (prefers-reduced-motion: no-preference) {
+  #login-error.login-error-pulse {animation: login-error-pulse 1.5s ease-in-out 3}
+  @keyframes login-error-pulse {
+    0%, 100% {background-color:#fff4f6;box-shadow:0 0 0 0 transparent}
+    50% {background-color:#fde8ee;box-shadow:0 0 0 4px #a832571a}
+  }
+}
 [hidden]{display:none!important}
 
 body:has(#auth:not([hidden])){background:#fff}
@@ -30,6 +39,12 @@ body:has(#auth:not([hidden])) main{max-width:1360px;padding:clamp(18px,4vw,56px)
   #auth{grid-template-columns:1fr;gap:26px}
   .sign-in-panel{max-width:none}
   .login-hero{height:auto;max-height:300px;aspect-ratio:3/2}
+}
+
+main:has(> #app.account-layout:not([hidden])) {
+  width: 92%;
+  max-width: none;
+  padding-inline: 0;
 }
 
 #app.account-layout {

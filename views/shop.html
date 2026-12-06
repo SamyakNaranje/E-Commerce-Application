@@ -6,6 +6,7 @@
   <title>Beauty Hub | Account</title>
   <link rel="stylesheet" href="/assets/admin.css">
   <link rel="stylesheet" href="/assets/account.css">
+  <link rel="stylesheet" href="/assets/motion.css">
 </head>
 <body>
   <main>
@@ -21,9 +22,10 @@
           <h2>Beauty Hub</h2>
           <form id="login">
             <label for="login-email">Email or mobile number</label>
-            <input id="login-email" name="email" type="text" autocomplete="username" required>
+            <input id="login-email" name="email" type="text" autocomplete="username" aria-describedby="login-error" required>
             <label for="login-password">Password</label>
-            <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" aria-describedby="login-error" required>
+            <p id="login-error" role="alert"></p>
             <button type="submit">Log in</button>
           </form>
           <p class="login-switch">New to Beauty Hub? <button type="button" id="show-signup">Create an account</button></p>

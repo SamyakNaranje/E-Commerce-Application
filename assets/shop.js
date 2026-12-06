@@ -15,6 +15,7 @@ const resumeWishlist = new URLSearchParams(location.search).get('next') === 'wis
 function switchAuthForm(signup) {
   $('login-pane').hidden = signup;
   $('signup-pane').hidden = !signup;
+  clearLoginFeedback();
   $(signup ? 'register-name' : 'login-email').focus();
 }
 $('show-signup').onclick = () => switchAuthForm(true);
@@ -45,9 +46,15 @@ async function api(path, method='GET', body) {
   return data;
 }
 async function run(fn){try{$('message').textContent='';await fn()}catch(e){$('message').textContent=e.message}}
+let panelAnimation;
 function clear(title, activeSection) {
+  panelAnimation?.cancel();
   panel.replaceChildren();
   el('h2',title);
+  if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    panelAnimation=panel.animate([{opacity:.75,translate:'0 4px'},{opacity:1,translate:'none'}],
+      {duration:220,easing:'cubic-bezier(.22,.75,.25,1)'});
+  }
   const section = activeSection ?? (title === 'Products' ? 'Shop' : title === 'Purchase history' ? 'Orders' : title);
   const menu = $('app').querySelector('.account-menu');
   if (!menu) return;
@@ -121,12 +128,51 @@ async function init() {
     location.replace('/?wishlist=1');
     return;
   }
+  if (!isAdmin && location.pathname === '/login') {
+    location.replace('/');
+    return;
+  }
   if (location.pathname !== home) {
     location.replace(home);
     return;
   }
-$('auth').hidden=true;$('app').hidden=false;const n=$('nav');n.replaceChildren();$('app').classList.add('account-layout');n.classList.add('account-menu');n.setAttribute('aria-label',isAdmin?'Admin navigation':'My Account navigation');if(!isAdmin)for(const [label,fn] of [['My Account',profile],['Shop',catalog],['Cart',cart],['My Wishlist',wishlist],['Addresses',addresses],['Orders',orders],['Returns',()=>report('Returns','/returns')],['Refunds',()=>report('Refunds','/refunds')]])btn(label,fn,n);if(isAdmin){for(const [label,path] of [['Dashboard','/admin/dashboard'],['Inventory','/admin/inventory'],['Admin orders','/admin/orders'],['Payments','/admin/payments'],['Customers','/admin/customers'],['Sales','/admin/reports/sales'],['Admin returns','/admin/returns'],['Admin refunds','/admin/refunds'],['Admin reviews','/admin/reviews'],['Delivery areas','/admin/delivery-areas'],['Coupons','/admin/coupons']])btn(label,()=>label==='Dashboard'?dashboardView():label==='Inventory'?inventoryMenu():report(label,path),n);btn('Manage shop',adminActions,n);const a=el('a','CSV report',n);a.href='/api/admin/reports/sales.csv'}btn('Change password',changePassword,n);btn('Logout',async()=>{await sessionTracker.clear();await api('/auth/logout','POST');location.replace('/login')},n);if(isAdmin)await dashboardView();else await profile()}
-for(const id of ['login','register'])$(id).onsubmit=e=>{e.preventDefault();run(async()=>{const v=Object.fromEntries(new FormData(e.target));await api('/auth/'+id,'POST',v);if(id==='register')await api('/auth/login','POST',{email:v.email.trim()||v.phone.trim(),password:v.password});await init()})};init().catch(e=>{$('message').textContent=e.message});
+$('auth').hidden=true;$('app').hidden=false;const n=$('nav');n.replaceChildren();$('app').classList.add('account-layout');n.classList.add('account-menu');n.setAttribute('aria-label',isAdmin?'Admin navigation':'My Account navigation');if(!isAdmin)for(const [label,fn] of [['My Account',profile],['Shop',catalog],['Cart',cart],['My Wishlist',wishlist],['Addresses',addresses],['Orders',orders],['Returns',()=>report('Returns','/returns')],['Refunds',()=>report('Refunds','/refunds')]])btn(label,fn,n);if(isAdmin){for(const [label,path] of [['Dashboard','/admin/dashboard'],['Inventory','/admin/inventory'],['Admin orders','/admin/orders'],['Payments','/admin/payments'],['Customers','/admin/customers'],['Sales','/admin/reports/sales'],['Admin returns','/admin/returns'],['Admin refunds','/admin/refunds'],['Admin reviews','/admin/reviews'],['Delivery areas','/admin/delivery-areas'],['Coupons','/admin/coupons']])btn(label,()=>label==='Dashboard'?dashboardView():label==='Inventory'?inventoryMenu():report(label,path),n);btn('Manage shop',adminActions,n);const a=el('a','CSV report',n);a.href='/api/admin/reports/sales.csv'}btn('Change password',changePassword,n);btn('Logout',async()=>{await sessionTracker.clear();await api('/auth/logout','POST');location.replace('/login')},n);if(isAdmin)await dashboardView();else if(new URLSearchParams(location.search).get("view")==="orders")await orders();else await profile()}
+function clearLoginFeedback() {
+  $('login-error').textContent='';
+  $('login-error').classList.remove('login-error-pulse');
+  $('login-email').removeAttribute('aria-invalid');
+  $('login-password').removeAttribute('aria-invalid');
+}
+$('login').addEventListener('input',clearLoginFeedback);
+$('login').onsubmit=async event=>{
+  event.preventDefault();
+  clearLoginFeedback();
+  const fields=Object.fromEntries(new FormData(event.currentTarget));
+  const submit=event.currentTarget.querySelector('button[type=submit]');
+  submit.disabled=true;
+  try {
+    await api('/auth/login','POST',fields);
+    await init();
+  } catch(error) {
+    const feedback=$('login-error');
+    feedback.textContent=error.message;
+    feedback.classList.toggle('login-error-pulse',error.code==='invalid_login_identifier');
+    if(error.code==='account_not_registered'||error.code==='invalid_login_identifier')
+      $('login-email').setAttribute('aria-invalid','true');
+  } finally {
+    submit.disabled=false;
+  }
+};
+$('register').onsubmit=event=>{
+  event.preventDefault();
+  run(async()=>{
+    const fields=Object.fromEntries(new FormData(event.target));
+    await api('/auth/register','POST',fields);
+    await api('/auth/login','POST',{email:fields.email.trim()||fields.phone.trim(),password:fields.password});
+    await init();
+  });
+};
+init().catch(e=>{$('message').textContent=e.message});
 
 async function reviews(id){clear('Product reviews');const d=await api('/products/'+id+'/reviews');el('h3',d.average_rating.toFixed(1)+' / 5 ('+d.total+' reviews)');for(const r of d.items)el('article',r.rating+' / 5 — '+r.comment);form([['rating','number'],['comment','text']],async v=>{await api('/products/'+id+'/review','PUT',{rating:Number(v.rating),comment:v.comment});await reviews(id)});btn('Delete my review',async()=>{await api('/products/'+id+'/review','DELETE');await reviews(id)})}
 function adminActions(){clear('Manage shop');

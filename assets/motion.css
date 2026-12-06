@@ -1,0 +1,65 @@
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --motion-quick: 160ms;
+    --motion-panel: 240ms;
+    --motion-ease: cubic-bezier(.22, .75, .25, 1);
+  }
+
+  html, dialog, .collection-rail, .record-table {
+    scroll-behavior: smooth;
+  }
+
+  button, .button, nav a, input, select, textarea {
+    transition: background-color var(--motion-quick) ease, border-color var(--motion-quick) ease,
+      color var(--motion-quick) ease, box-shadow var(--motion-quick) ease;
+  }
+
+  .sign-in-panel > :not([hidden]),
+  #bag-view:not([hidden]), #confirmation:not([hidden]),
+  #checkout-delivery:not([hidden]), #checkout-payment:not([hidden]) {
+    animation: content-enter var(--motion-panel) var(--motion-ease);
+  }
+
+  @keyframes content-enter {
+    from { opacity: .72; translate: 0 4px; }
+    to { opacity: 1; translate: none; }
+  }
+
+  @supports (transition-behavior: allow-discrete) {
+    dialog {
+      --dialog-offset: 0 8px;
+      opacity: 0;
+      translate: var(--dialog-offset);
+      transition: opacity var(--motion-panel) ease, translate var(--motion-panel) var(--motion-ease),
+        overlay var(--motion-panel) allow-discrete, display var(--motion-panel) allow-discrete;
+    }
+
+    #bag-dialog { --dialog-offset: 28px 0; }
+
+    dialog[open] { opacity: 1; translate: none; }
+
+    dialog::backdrop {
+      opacity: 0;
+      transition: opacity var(--motion-panel) ease, overlay var(--motion-panel) allow-discrete,
+        display var(--motion-panel) allow-discrete;
+    }
+
+    dialog[open]::backdrop { opacity: 1; }
+
+    @starting-style {
+      dialog[open] { opacity: 0; translate: var(--dialog-offset); }
+      dialog[open]::backdrop { opacity: 0; }
+    }
+  }
+
+  @supports not (transition-behavior: allow-discrete) {
+    dialog[open] { animation: content-enter var(--motion-panel) var(--motion-ease); }
+  }
+
+  .toast {
+    translate: 0 8px;
+    transition: opacity var(--motion-panel) ease, translate var(--motion-panel) var(--motion-ease);
+  }
+
+  .toast.is-visible { translate: none; }
+}

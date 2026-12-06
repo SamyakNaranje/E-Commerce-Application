@@ -1,6 +1,7 @@
 package controllers
 
 import (
+ "errors"
  "net/http"
  "log/slog"
  "os"
@@ -36,7 +37,22 @@ func (a Auth) Login(c *gin.Context){
  if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Email)=="" {c.JSON(400,gin.H{"error":"Enter your email or mobile number."});return}
  slog.Info("Login requested","ip",c.ClientIP())
  token,age,err:=a.Service.Login(in.Email,in.Password)
- if err!=nil {slog.Warn("authentication failed","ip",c.ClientIP());c.JSON(401,gin.H{"error":"login failed"});return}
+ if err!=nil {
+  switch {
+  case errors.Is(err,services.ErrAccountNotRegistered):
+   slog.Warn("Login rejected","ip",c.ClientIP(),"reason","account not registered")
+   c.JSON(401,gin.H{"code":"account_not_registered","error":"Account is not registered."})
+  case errors.Is(err,services.ErrInvalidLoginIdentifier):
+   c.JSON(400,gin.H{"code":"invalid_login_identifier","error":"Hey dear, even typos need a touch-up! Please enter a valid email address or mobile number."})
+  case errors.Is(err,services.ErrInvalidCredentials):
+   slog.Warn("Login rejected","ip",c.ClientIP(),"reason","invalid credentials")
+   c.JSON(401,gin.H{"code":"invalid_credentials","error":"Email, mobile number or password is incorrect."})
+  default:
+   slog.Error("Unable to complete login","ip",c.ClientIP())
+   c.JSON(500,gin.H{"error":"Unable to log in. Please try again."})
+  }
+  return
+ }
  cookie(c,token,age);c.JSON(200,gin.H{"message":"logged in"})
 }
 func (a Auth) Activity(c *gin.Context) {

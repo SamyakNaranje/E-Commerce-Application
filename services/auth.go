@@ -21,6 +21,9 @@ const AdminIdleTimeout = 10 * time.Minute
 const CustomerIdleTimeout = 30 * time.Minute
 
 var ErrSessionInactive = errors.New("session expired due to inactivity")
+var ErrAccountNotRegistered = errors.New("account is not registered")
+var ErrInvalidLoginIdentifier = errors.New("invalid login identifier")
+var ErrInvalidCredentials = errors.New("invalid credentials")
 
 type Claims struct {
  UserID uint64 `json:"uid"`
@@ -46,6 +49,12 @@ func ValidProfileAvatar(value string) bool {
 
 var mobilePattern=regexp.MustCompile("^[6-9][0-9]{9}$")
 
+func validEmail(email string) bool {
+ if len(email)>254{return false}
+ address,err:=mail.ParseAddress(email)
+ return err==nil && address.Address==email
+}
+
 func (a Auth) Register(name,email,password,avatar,phone,customerType string) error {
  phone=strings.TrimSpace(phone)
  if customerType=="" {customerType="retail"}
@@ -54,10 +63,7 @@ func (a Auth) Register(name,email,password,avatar,phone,customerType string) err
  email=strings.ToLower(strings.TrimSpace(email))
  name=strings.TrimSpace(name)
  if (email=="" && phone=="") || len(name)==0 || len(name)>120 || !strongPassword(password) {return errors.New("invalid registration")}
- if email!="" {
-  addr,err:=mail.ParseAddress(email)
-  if err!=nil || addr.Address!=email || len(email)>254 {return errors.New("invalid email address")}
- }
+ if email!="" && !validEmail(email) {return errors.New("invalid email address")}
  hash,err:=bcrypt.GenerateFromPassword([]byte(password),bcrypt.DefaultCost)
  if err!=nil{return err}
  user:=models.User{Name:name,PasswordHash:string(hash),Role:"customer",Active:true,ProfileAvatar:avatar,Phone:phone,CustomerType:customerType}
@@ -68,12 +74,26 @@ func (a Auth) Register(name,email,password,avatar,phone,customerType string) err
  return nil
 }
 func (a Auth) Login(identifier,password string)(string,int,error){
+ identifier=strings.ToLower(strings.TrimSpace(identifier))
+ mobile:=mobilePattern.MatchString(identifier)
+ if !mobile && !validEmail(identifier) {return "",0,ErrInvalidLoginIdentifier}
+ if len(password)==0 || len(password)>72 {return "",0,ErrInvalidCredentials}
+
  ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
  var u models.User
- identifier=strings.ToLower(strings.TrimSpace(identifier))
  query:=a.DB.WithContext(ctx).Omit("ProfilePhoto")
- if mobilePattern.MatchString(identifier) {query=query.Where("login_phone = ?",identifier)} else {query=query.Where("email = ?",identifier)}
- if len(identifier)>254 || len(password)==0 || len(password)>72 || query.First(&u).Error!=nil || !u.Active || bcrypt.CompareHashAndPassword([]byte(u.PasswordHash),[]byte(password))!=nil {return "",0,errors.New("invalid credentials")}
+ if mobile {
+  query=query.Where("login_phone = ?",identifier)
+ } else {
+  query=query.Where("email = ?",identifier)
+ }
+ if err:=query.First(&u).Error;err!=nil {
+  if errors.Is(err,gorm.ErrRecordNotFound) {return "",0,ErrAccountNotRegistered}
+  return "",0,err
+ }
+ if !u.Active || bcrypt.CompareHashAndPassword([]byte(u.PasswordHash),[]byte(password))!=nil {
+  return "",0,ErrInvalidCredentials
+ }
  claims:=Claims{UserID:u.ID,SessionVersion:u.SessionVersion,RegisteredClaims:jwt.RegisteredClaims{Issuer:"ecommerce"}}
  token,age,err:=claims.RefreshActivity(u.Role)
  if err==nil{slog.Info("Account logged in","user_id",u.ID,"role",u.Role)}

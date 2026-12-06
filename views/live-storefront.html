@@ -18,7 +18,6 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
 body { margin: 0; padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); background: var(--paper); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
 body.has-cart { padding-bottom: 4.25rem; }
 a { color: inherit; text-decoration: none; }
@@ -142,6 +141,7 @@ dialog > :not(.dialog-header) { margin-top: .85rem; }
 .address-fields legend { font-weight: 650; padding-inline: .3rem; }
 .checkout-fields input, .address-fields textarea, .upi-reference input { display: block; width: 100%; min-height: 44px; margin-top: .35rem; padding: .6rem .75rem; border: 1px solid #cdb3b6; border-radius: .65rem; background: white; color: var(--ink); font-weight: 400; }
 .address-fields textarea { resize: vertical; }
+#customer-name[readonly], #customer-phone[readonly], #delivery-address :is(input, textarea)[readonly] { background: var(--paper); }
 #checkout-saved-address { display: block; width: 100%; min-height: 44px; margin-top: .35rem; padding: .6rem .75rem; border: 1px solid #cdb3b6; border-radius: .65rem; background: white; color: var(--ink); font: inherit; }
 .payment-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; min-inline-size: 0; padding: 0; margin: 1rem 0 .85rem; border: 0; }
 .payment-options legend { padding: 0 0 .35rem; font-weight: 650; }
@@ -156,10 +156,16 @@ dialog > :not(.dialog-header) { margin-top: .85rem; }
 .order-message { margin: 0 0 1rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: .75rem; background: white; font: inherit; font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .whatsapp-button { background: #225c34; }
 .whatsapp-button:hover { background: #174726; }
-#back-to-bag, #edit-order { display: block; margin: .3rem auto 0; }
-.toast:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
-.toast:not(:empty) { position: fixed; z-index: 1; bottom: max(1rem, env(safe-area-inset-bottom)); right: max(1rem, env(safe-area-inset-right)); margin: 0; max-width: calc(100% - max(1rem, env(safe-area-inset-left)) - max(1rem, env(safe-area-inset-right))); pointer-events: none; padding: .65rem 1rem; color: white; background: #4b2030; border-radius: .8rem; box-shadow: 0 4px 16px #30212533; }
-.has-cart .toast:not(:empty) { bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
+#edit-order { display: block; margin: .3rem auto 0; }
+#bag-title { margin-inline-end: auto; }
+.checkout-back { display: grid; place-items: center; }
+.checkout-back::before { content: ''; width: .48rem; height: .48rem; border: solid currentColor; border-width: 0 0 2px 2px; rotate: 45deg; }
+.checkout-back:hover { background: #f3dde3; }
+.checkout-back:disabled { opacity: .5; cursor: default; }
+.toast { position: fixed; z-index: 3; bottom: max(1rem, env(safe-area-inset-bottom)); right: max(1rem, env(safe-area-inset-right)); margin: 0; max-width: calc(100% - max(1rem, env(safe-area-inset-left)) - max(1rem, env(safe-area-inset-right))); pointer-events: none; padding: .65rem 1rem; color: white; background: #4b2030; border-radius: .8rem; box-shadow: 0 4px 16px #30212533; opacity: 0; }
+.toast.is-visible { opacity: 1; }
+body.has-cart > .toast { bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
+dialog > .toast { bottom: max(1rem, env(safe-area-inset-bottom)); margin: 0; }
 footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem; padding: 1.5rem 0 calc(1.5rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 footer p { color: var(--muted); margin: 0; }
 
@@ -191,7 +197,6 @@ footer p { color: var(--muted); margin: 0; }
 @media (max-width: 21.5rem) {
   .product-actions .button { width: auto; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
 .notice { padding: .65rem 1rem; background: #48202d; color: #fff8f9; text-align: center; font-size: .92rem; letter-spacing: .02em; }
 
@@ -229,8 +234,69 @@ footer p { color: var(--muted); margin: 0; }
 .product-price del{color:#75636a;font-weight:400}
 .product-price small,#detail-wholesale{color:#245d3a}
 #detail-gallery{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:.5rem}
-#detail-gallery .button{padding:.3rem .6rem;min-height:30px}
+
+.collection-section { padding-top: clamp(1.6rem, 4vw, 3.2rem); scroll-margin-top: 1rem; }
+.collection-section h2 { font-size: clamp(1.7rem, 1.2rem + 2vw, 2.65rem); margin-bottom: .85rem; }
+.collection-rail { display: grid; grid-auto-columns: minmax(9rem, 1fr); grid-auto-flow: column; gap: clamp(.6rem, 2vw, 1.25rem); overflow-x: auto; padding: .25rem .25rem .65rem; scroll-snap-type: x proximity; }
+.collection-card { min-width: 0; text-align: left; padding: 0; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 1rem; scroll-snap-align: start; overflow: hidden; }
+.collection-card:hover, .collection-card[aria-pressed="true"] { border-color: var(--berry); color: var(--berry); background: #fff0f4; }
+.collection-card span { display: block; padding: .55rem .75rem .65rem; font-weight: 650; }
+.collection-card .photo { display: block; width: 100%; aspect-ratio: 1.35; border-radius: 0; }
+.collection-card .photo:not([class*="photo "]) { background: #f9e8e7; }
+.card-image-link { display: block; width: 100%; height: 100%; border: 0; padding: 0; background: transparent; }
+.card-image-link:focus-visible { outline-offset: -4px; }
+.card-image-link .photo { width: 100%; height: 100%; }
+#product-dialog { width: min(58rem, calc(100% - 1rem)); }
+#product-dialog .product-detail { align-items: start; gap: clamp(1rem, 3vw, 2rem); }
+#detail-photo .photo { width: 100%; aspect-ratio: 1; }
+#detail-gallery { margin: .55rem 0 0; }
+.detail-thumbnail { width: 3.35rem; padding: 2px; border: 1px solid var(--line); border-radius: .6rem; background: #fff; }
+.detail-thumbnail[aria-pressed="true"] { border: 2px solid var(--berry); }
+.detail-thumbnail .photo { width: 100%; border-radius: .38rem; }
+.detail-info p { margin-block: 0 .55rem; }
+.detail-info .product-price { margin-bottom: .45rem; font-size: 1.3rem; }
+.detail-purchase, .detail-links, .delivery-check-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem .75rem; }
+.detail-purchase label, #detail-delivery label { display: grid; gap: .25rem; color: var(--muted); font-size: .86rem; font-weight: 650; }
+.detail-purchase input, .delivery-check-fields input { min-width: 0; height: 44px; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .6rem; background: white; color: var(--ink); }
+.detail-purchase input { width: 4.7rem; }
+.delivery-check-fields input { flex: 1 1 7.5rem; }
+#detail-delivery, .detail-description, #detail-reviews { padding: .7rem 0; border-top: 1px solid var(--line); }
+#detail-delivery-result { margin-top: .4rem; font-size: .9rem; }
+#detail-delivery-result:empty, #checkout-error:empty { display: none; }
+#detail-delivery-result[data-available="false"], #checkout-error { color: #a01d37; }
+.detail-description summary, #detail-reviews summary { cursor: pointer; color: var(--berry); font-weight: 650; }
+.detail-description p, .detail-description dl { margin-top: .5rem; }
+.detail-description dl div { display: flex; gap: .65rem; font-size: .9rem; }
+.detail-description dt { color: var(--muted); min-width: 5rem; }
+.detail-description dd { margin: 0; overflow-wrap: anywhere; }
+.review-entry { padding: .45rem 0; border-bottom: 1px solid var(--line); }
+#bag-dialog { position: fixed; inset: 0 0 0 auto; width: min(32rem, 100%); max-width: 100%; min-height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 1.25rem 0 0 1.25rem; padding-bottom: max(1.15rem, env(safe-area-inset-bottom)); }
+.purchase-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .55rem; padding: 0; margin: .8rem 0 1rem; list-style: none; }
+.purchase-steps li { padding: .45rem .2rem; border-bottom: 2px solid var(--line); color: var(--muted); font-size: .9rem; text-align: center; }
+.purchase-steps li[aria-current="step"] { border-color: var(--berry); color: var(--berry); font-weight: 700; }
+.bag-row .quantity { flex-wrap: wrap; justify-content: flex-end; }
+.bag-row .quantity button { padding-inline: .4rem; }
+.bag-item-name { margin: 0; }
+.bag-remove { padding-block: 0; }
+#bag-summary { position: sticky; bottom: 0; padding-block: .65rem; background: var(--paper); }
+#bag-summary .totals, #checkout-payment > .totals { padding: .65rem .8rem; border: 1px solid var(--line); border-radius: .75rem; background: white; }
+.coupon-fields { margin: .7rem 0; }
+.coupon-fields label { font-size: .9rem; }
+#coupon-result { font-size: .9rem; margin-block: .35rem 0; }
+#coupon-result:empty { display: none; }
+#fulfillment-summary { color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 48rem) {
+  .collection-rail { grid-auto-columns: clamp(7.3rem, 34vw, 12rem); }
+  #product-dialog .product-detail { grid-template-columns: 1fr; }
+  #detail-photo .photo { max-width: 23rem; margin-inline: auto; }
+  #bag-dialog { border-radius: 0; }
+}
+@media (max-width: 27.5rem) {
+  .bag-row .quantity { justify-content: flex-start; }
+  .detail-purchase { align-items: end; }
+}
 </style>
+  <link rel="stylesheet" href="/assets/motion.css">
   
   
 </head>
@@ -239,6 +305,7 @@ footer p { color: var(--muted); margin: 0; }
   <header class="header wrap">
     <a class="brand" href="#top"><i>Beauty</i> Hub</a>
     <nav aria-label="Main navigation">
+      <a href="#collections">Collections</a>
       <a href="#shop">Shop</a>
       <a href="#delivery">Delivery</a>
     </nav>
@@ -268,9 +335,14 @@ footer p { color: var(--muted); margin: 0; }
       <div><strong>UPI or cash</strong><span>Choose your payment method at checkout</span></div>
     </section>
 
+    <section id="collections" class="collection-section" aria-labelledby="collection-heading" hidden>
+      <h2 id="collection-heading">Shop by category</h2>
+      <div id="category-cards" class="collection-rail"></div>
+    </section>
+
     <section id="shop" class="shop" aria-labelledby="shop-heading">
       <div class="shop-header">
-        <h2 id="shop-heading">Shop the collection</h2>
+        <h2 id="shop-heading" tabindex="-1">Shop the collection</h2>
         <label class="search"><span class="sr-only">Search products</span><input type="search" id="search" placeholder="Search products"></label>
       </div>
       <fieldset class="catalog">
@@ -341,61 +413,128 @@ footer p { color: var(--muted); margin: 0; }
   <dialog id="product-dialog" aria-labelledby="product-title">
     <div class="dialog-header"><h2 id="product-title"></h2><button type="button" class="close" data-close aria-label="Close product details">×</button></div>
     <div class="product-detail">
-      <div id="detail-photo" class="photo" role="img"></div>
-      <div><p id="detail-description"></p><p class="price product-price" id="detail-price"></p><p id="detail-stock"></p><p id="detail-wholesale"></p><div id="detail-gallery"></div><button type="button" id="detail-add" class="button">Add to cart</button></div>
+      <div class="detail-media">
+        <div id="detail-photo"></div>
+        <div id="detail-gallery" aria-label="Product photos"></div>
+      </div>
+      <div class="detail-info">
+        <p id="detail-category" class="category"></p>
+        <p class="price product-price" id="detail-price"></p>
+        <p id="detail-stock"></p>
+        <p id="detail-wholesale" hidden></p>
+        <div id="detail-reviews" hidden></div>
+        <div class="detail-purchase">
+          <label for="detail-quantity">Quantity <input id="detail-quantity" type="number" min="1" max="1000" value="1"></label>
+          <button type="button" id="detail-add" class="button">Add to cart</button>
+        </div>
+        <div class="detail-links">
+          <button type="button" id="detail-checkout" class="text-button">Add &amp; go to checkout</button>
+          <button type="button" id="detail-share" class="text-button">Share product</button>
+        </div>
+        <form id="detail-delivery">
+          <label for="detail-pin">Check home delivery</label>
+          <div class="delivery-check-fields">
+            <input id="detail-pin" inputmode="numeric" autocomplete="postal-code" pattern="[1-9][0-9]{5}" maxlength="6" placeholder="Enter PIN code" required>
+            <button type="submit" class="button">Check</button>
+          </div>
+          <p id="detail-delivery-result" role="status"></p>
+        </form>
+        <details class="detail-description" open>
+          <summary>Product details</summary>
+          <p id="detail-description"></p>
+          <dl id="detail-specs"></dl>
+        </details>
+      </div>
     </div>
   </dialog>
 
   <dialog id="bag-dialog" aria-labelledby="bag-title">
-    <div class="dialog-header"><h2 id="bag-title">Your cart</h2><button type="button" class="close" data-close aria-label="Close cart">×</button></div>
+    <div class="dialog-header">
+      <button type="button" class="close checkout-back" id="checkout-back" aria-label="Back to cart" hidden></button>
+      <h2 id="bag-title" tabindex="-1">Your cart</h2>
+      <button type="button" class="close" data-close aria-label="Close cart">×</button>
+    </div>
+    <ol id="purchase-steps" class="purchase-steps" aria-label="Order progress">
+      <li data-step="cart" aria-current="step">Cart</li>
+      <li data-step="delivery">Delivery</li>
+      <li data-step="payment">Payment</li>
+    </ol>
     <div id="bag-view">
       <p id="empty-bag">Your cart is empty. Explore the collection to add something you like.</p>
       <ul class="bag-items" id="bag-items" aria-label="Items in your cart"></ul>
       <div id="bag-summary" hidden>
-        <p class="total"><span>Subtotal</span><strong id="subtotal"></strong></p>
+        <dl class="totals">
+          <div><dt>Subtotal</dt><dd id="subtotal"></dd></div>
+          <div><dt>Delivery</dt><dd>Calculated at checkout</dd></div>
+        </dl>
         <button type="button" id="start-checkout" class="button full">Continue to checkout</button>
       </div>
     </div>
     <form id="checkout" hidden>
-      <fieldset class="payment-options">
-        <legend>How would you like to receive your order?</legend>
-        <label><input type="radio" name="fulfillment" value="delivery" checked> <span>Home delivery</span></label>
-        <label><input type="radio" name="fulfillment" value="pickup"> <span>Shop pickup · Free</span></label>
-      </fieldset>
-      <p id="delivery-availability">Home delivery in Wardha (442001). Delivery to nearby villages is coming soon.</p>
-      <p id="pickup-note" hidden>Collect your order from <span id="pickup-address">Beauty Hub</span> when it is ready. <a id="pickup-map" target="_blank" rel="noopener noreferrer" hidden>Open shop in Maps</a></p>
-      <div class="checkout-fields">
-        <label for="customer-name">Full name<input id="customer-name" name="customerName" autocomplete="name" maxlength="120" required></label>
-        <label for="customer-phone">Mobile number<input id="customer-phone" name="customerPhone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="18" placeholder="10-digit mobile number" required></label>
-      </div>
-      <fieldset class="address-fields" id="delivery-address">
-        <legend>Delivery address</legend>
-        <label id="checkout-saved-address-label" hidden>Saved address<select id="checkout-saved-address"><option value="">Enter a new address</option></select></label>
-        <p class="checkout-address-note">Your delivery address is saved in My Account, where you can edit it.</p>
-        <label for="address-line">House number, building and street<textarea id="address-line" name="addressLine" autocomplete="street-address" rows="2" maxlength="180" required></textarea></label>
+      <div id="checkout-delivery">
+        <fieldset class="payment-options">
+          <legend>How would you like to receive your order?</legend>
+          <label><input type="radio" name="fulfillment" value="delivery" checked> <span>Home delivery</span></label>
+          <label><input type="radio" name="fulfillment" value="pickup"> <span>Shop pickup · Free</span></label>
+        </fieldset>
+        <p id="delivery-availability">Home delivery in Wardha (442001). Delivery to nearby villages is coming soon.</p>
+        <p id="pickup-note" hidden>Collect your order from <span id="pickup-address">Beauty Hub</span> when it is ready. <a id="pickup-map" target="_blank" rel="noopener noreferrer" hidden>Open shop in Maps</a></p>
         <div class="checkout-fields">
-          <label for="address-town">City<input id="address-town" name="addressTown" autocomplete="address-level2" maxlength="80" placeholder="Wardha" required></label>
-          <label for="address-pin">PIN code<input id="address-pin" name="addressPin" inputmode="numeric" autocomplete="postal-code" pattern="[0-9]{6}" maxlength="6" placeholder="442001" required></label>
+          <label for="customer-name">Full name<input id="customer-name" name="customerName" autocomplete="name" readonly></label>
+          <label for="customer-phone">Mobile number<input id="customer-phone" name="customerPhone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="18" placeholder="10-digit mobile number" required></label>
         </div>
-        <details id="delivery-location">
-          <summary>Add map location (optional)</summary>
-          <p>Use your current location if you are at the delivery address, or enter map coordinates for a distance-based delivery charge.</p>
-          <button type="button" id="locate-delivery" class="text-button">Use my current location</button>
-          <div class="checkout-fields">
-            <label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any"></label>
-            <label>Longitude<input name="longitude" type="number" min="-180" max="180" step="any"></label>
+        <fieldset class="address-fields" id="delivery-address">
+          <legend>Delivery address</legend>
+          <fieldset class="payment-options">
+            <legend>Choose an address</legend>
+            <label><input type="radio" name="addressMode" value="saved" disabled> <span>Use saved address</span></label>
+            <label><input type="radio" name="addressMode" value="new" checked> <span>Enter new address</span></label>
+          </fieldset>
+          <div id="checkout-saved-address-label" hidden>
+            <label for="checkout-saved-address">Saved address</label>
+            <select id="checkout-saved-address"></select>
           </div>
-        </details>
-      </fieldset>
-      <dl class="totals"><div><dt>Subtotal</dt><dd id="checkout-subtotal"></dd></div><div><dt>Delivery</dt><dd id="delivery-fee"></dd></div><div class="total"><dt>Total</dt><dd id="checkout-total"></dd></div></dl>
-      <fieldset class="payment-options">
-        <legend>Payment method</legend>
-        <label><input type="radio" name="paymentMethod" value="cash"> <span id="cash-label">Cash on delivery</span></label>
-        <label><input type="radio" name="paymentMethod" value="upi" checked> <span>UPI QR</span></label>
-      </fieldset>
-      <p id="checkout-error" role="alert" style="color:#a01d37"></p>
-      <button type="submit" class="button full">Place order</button>
-      <button type="button" id="back-to-bag" class="text-button">Back to cart</button>
+          <p id="checkout-address-note" class="checkout-address-note">New addresses are saved when you continue to payment.</p>
+          <label for="address-line">House number, building and street<textarea id="address-line" name="addressLine" autocomplete="street-address" rows="2" maxlength="180" required></textarea></label>
+          <div class="checkout-fields">
+            <label for="address-town">City<input id="address-town" name="addressTown" autocomplete="address-level2" maxlength="80" placeholder="Wardha" required></label>
+            <label for="address-pin">PIN code<input id="address-pin" name="addressPin" inputmode="numeric" autocomplete="postal-code" pattern="[0-9]{6}" maxlength="6" placeholder="442001" required></label>
+          </div>
+          <details id="delivery-location">
+            <summary>Add map location (optional)</summary>
+            <p>Use your current location if you are at the delivery address, or enter map coordinates for a distance-based delivery charge.</p>
+            <button type="button" id="locate-delivery" class="text-button">Use my current location</button>
+            <div class="checkout-fields">
+              <label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any"></label>
+              <label>Longitude<input name="longitude" type="number" min="-180" max="180" step="any"></label>
+            </div>
+          </details>
+        </fieldset>
+      </div>
+      <div id="checkout-payment" hidden>
+        <p id="fulfillment-summary"></p>
+        <div class="coupon-fields">
+          <label for="checkout-coupon">Coupon code</label>
+          <div class="delivery-check-fields">
+            <input id="checkout-coupon" maxlength="80" autocomplete="off" placeholder="Enter coupon code">
+            <button type="button" id="apply-coupon" class="button">Apply</button>
+          </div>
+          <p id="coupon-result" role="status"></p>
+        </div>
+        <dl class="totals">
+          <div><dt>Subtotal</dt><dd id="checkout-subtotal"></dd></div>
+          <div id="discount-line" hidden><dt>Discount</dt><dd id="checkout-discount"></dd></div>
+          <div><dt>Delivery</dt><dd id="delivery-fee"></dd></div>
+          <div class="total"><dt>Total</dt><dd id="checkout-total"></dd></div>
+        </dl>
+        <fieldset class="payment-options">
+          <legend>Payment method</legend>
+          <label><input type="radio" name="paymentMethod" value="cash"> <span id="cash-label">Cash on delivery</span></label>
+          <label><input type="radio" name="paymentMethod" value="upi" checked> <span>UPI QR</span></label>
+        </fieldset>
+      </div>
+      <p id="checkout-error" role="alert"></p>
+      <button type="submit" id="place-order" class="button full">Continue to payment</button>
     </form>
     <div id="confirmation" hidden>
       <p>Your order has been placed.</p>

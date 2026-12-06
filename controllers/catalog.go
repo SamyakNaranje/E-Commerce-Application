@@ -67,7 +67,7 @@ func (h Catalog) Detail(c *gin.Context){
  if h.DB.Where("product_id = ?",p.ID).Find(&images).Error!=nil {c.JSON(500,gin.H{"error":"catalog unavailable"});return}
  err:=h.DB.First(&stock,"product_id = ?",p.ID).Error
  if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound){catalogError(c,err);return}
- c.JSON(200,gin.H{"product":p,"images":images,"available":stock.Quantity>0 && !p.Expired(time.Now()),"quantity":stock.Quantity})
+ c.JSON(200,gin.H{"product":p,"images":images,"available":stock.Quantity>0 && !p.Expired(time.Now())})
 }
 func catalogError(c *gin.Context,err error){
  if errors.Is(err,gorm.ErrRecordNotFound){c.JSON(404,gin.H{"error":"not found"});return}
