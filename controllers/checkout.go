@@ -3,6 +3,7 @@ package controllers
 import (
  "errors"
  "fmt"
+ "log/slog"
  "strings"
  "time"
  "github.com/gin-gonic/gin"
@@ -23,6 +24,7 @@ func (h Checkout) Place(c *gin.Context){
  if c.ShouldBindJSON(&in)!=nil{c.JSON(400,gin.H{"error":"invalid checkout"});return}
  uid:=shoppingUser(c)
  var order models.Order
+ placed:=false
  err:=h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB)error{
  var u models.User
  if e:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).First(&u,uid).Error;e!=nil{return e}
@@ -58,10 +60,13 @@ func (h Checkout) Place(c *gin.Context){
  for i:=range items{items[i].OrderID=order.ID}
  if e:=tx.Create(&items).Error;e!=nil{return e}
  if e:=tx.Create(&models.Payment{OrderID:order.ID,Method:in.Method,Status:"pending",AmountPaise:order.TotalPaise}).Error;e!=nil{return e}
- return tx.Where("user_id = ?",uid).Delete(&models.CartItem{}).Error
+ if e:=tx.Where("user_id = ?",uid).Delete(&models.CartItem{}).Error;e!=nil{return e}
+ placed=true
+ return nil
  })
  if errors.Is(err,errCheckout)||errors.Is(err,services.ErrInvalidStock)||errors.Is(err,gorm.ErrRecordNotFound){c.JSON(409,gin.H{"error":"checkout unavailable: verify cart, stock, address and coupon"});return}
  if err!=nil{catalogError(c,err);return}
+ if placed {slog.Info("Order placed","user_id",uid,"order_id",order.ID,"total_paise",order.TotalPaise,"payment_method",in.Method)}
  c.JSON(200,order)
 }
 func (h Checkout) CreateCoupon(c *gin.Context){
@@ -72,7 +77,7 @@ func (h Checkout) CreateCoupon(c *gin.Context){
 }
 func (h Checkout) Coupons(c *gin.Context){
  rows:=[]models.Coupon{}
- if err:=h.DB.Order("id DESC").Limit(200).Find(&rows).Error;err!=nil{catalogError(c,err);return};c.JSON(200,rows)
+ if err:=h.DB.Order("id DESC").Limit(200).Scopes(adminListPage(c)).Find(&rows).Error;err!=nil{catalogError(c,err);return};c.JSON(200,rows)
 }
 func (h Checkout) DisableCoupon(c *gin.Context){
  r:=h.DB.Model(&models.Coupon{}).Where("id = ?",c.Param("id")).Update("active",false)

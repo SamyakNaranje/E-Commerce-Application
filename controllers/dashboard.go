@@ -40,7 +40,7 @@ func(h Dashboard) sales(c *gin.Context)([]salesRow,bool){
  start:=end.AddDate(0,0,-days)
  rows:=[]salesRow{}
  // Payment updated_at is the current paid-status timestamp, not a settlement ledger.
- err:=h.DB.WithContext(c.Request.Context()).Raw("SELECT to_char(updated_at AT TIME ZONE 'Asia/Kolkata','YYYY-MM-DD') AS day, COUNT(*) AS orders, COALESCE(SUM(amount_paise),0) AS gross_paise FROM payments WHERE status = ? AND updated_at >= ? AND updated_at < ? GROUP BY 1 ORDER BY 1","paid",start,end).Scan(&rows).Error
+ err:=h.DB.WithContext(c.Request.Context()).Raw("SELECT DATE_FORMAT(CONVERT_TZ(updated_at, '+00:00', '+05:30'), '%Y-%m-%d') AS day, COUNT(*) AS orders, COALESCE(SUM(amount_paise),0) AS gross_paise FROM payments WHERE status = ? AND updated_at >= ? AND updated_at < ? GROUP BY 1 ORDER BY 1","paid",start.UTC(),end.UTC()).Scan(&rows).Error
  if err!=nil{catalogError(c,err);return nil,false}
  byDay:=map[string]salesRow{}
  for _,r:=range rows{byDay[r.Day]=r}
@@ -66,5 +66,5 @@ func(h Dashboard) Customers(c *gin.Context){
  page,e:=strconv.Atoi(c.DefaultQuery("page","1"))
  if e!=nil||page<1||page>100000{c.JSON(400,gin.H{"error":"invalid page"});return}
  rows:=[]models.User{}
- if e:=h.DB.Where("role = ?","customer").Order("id DESC").Limit(50).Offset((page-1)*50).Find(&rows).Error;e!=nil{catalogError(c,e);return};c.JSON(200,rows)
+ if e:=h.DB.Where("role = ?","customer").Order("id DESC").Limit(50).Offset((page-1)*50).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return};c.JSON(200,rows)
 }

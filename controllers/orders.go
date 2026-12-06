@@ -21,7 +21,7 @@ func (h Orders) list(c *gin.Context,admin bool){
  var total int64
  if e:=q.Count(&total).Error;e!=nil{catalogError(c,e);return}
  rows:=[]models.Order{}
- if e:=q.Preload("Items").Order("id DESC").Limit(20).Offset((page-1)*20).Find(&rows).Error;e!=nil{catalogError(c,e);return}
+ if e:=q.Preload("Items").Order("id DESC").Limit(20).Offset((page-1)*20).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return}
  c.JSON(200,gin.H{"items":rows,"total":total,"page":page})
 }
 func(h Orders) List(c *gin.Context){h.list(c,false)}

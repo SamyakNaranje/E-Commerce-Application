@@ -41,7 +41,7 @@ func(h Reviews) AdminList(c *gin.Context){
  rows:=[]models.Review{}
  page,e:=strconv.Atoi(c.DefaultQuery("page","1"))
  if e!=nil||page<1||page>100000{c.JSON(400,gin.H{"error":"invalid page"});return}
- if e:=h.DB.Order("id DESC").Limit(50).Offset((page-1)*50).Find(&rows).Error;e!=nil{catalogError(c,e);return}
+ if e:=h.DB.Order("id DESC").Limit(50).Offset((page-1)*50).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return}
  items:=[]gin.H{}
  for _,r:=range rows{items=append(items,gin.H{"review":r,"hidden":r.Hidden})}
  c.JSON(200,items)

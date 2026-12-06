@@ -5,7 +5,6 @@ import (
  "context"
  "net/url"
  "strconv"
- "context"
  "log"
  "github.com/SamyakNaranje/E-Commerce-Application/models"
  "os"
@@ -29,8 +28,6 @@ func Security() gin.HandlerFunc {
  ctx,cancel:=context.WithTimeout(c.Request.Context(),15*time.Second);defer cancel();c.Request=c.Request.WithContext(ctx)
  if origin:=c.GetHeader("Origin");origin!="" && os.Getenv("APP_ORIGIN")!="" && origin!=strings.TrimRight(os.Getenv("APP_ORIGIN"),"/"){c.AbortWithStatusJSON(403,gin.H{"error":"origin rejected"});return}
  if c.Request.ContentLength>1<<20{c.AbortWithStatusJSON(413,gin.H{"error":"request too large"});return}
- ctx,cancel:=context.WithTimeout(c.Request.Context(),15*time.Second);defer cancel()
- c.Request=c.Request.WithContext(ctx)
  if len(c.Request.URL.RawQuery)>4096{c.AbortWithStatusJSON(414,gin.H{"error":"query too long"});return}
  if c.Request.ContentLength>1<<20{c.AbortWithStatusJSON(413,gin.H{"error":"request too large"});return}
  if origin:=c.GetHeader("Origin");origin!=""&&os.Getenv("APP_ORIGIN")!=""&&origin!=strings.TrimRight(os.Getenv("APP_ORIGIN"),"/"){c.AbortWithStatusJSON(403,gin.H{"error":"origin rejected"});return}
@@ -55,16 +52,14 @@ func Security() gin.HandlerFunc {
 }
 type authBucket struct{Count int;Until time.Time}
 func AuthLimit() gin.HandlerFunc{return RateLimit(10)}
-func RateLimit(max int) gin.HandlerFunc{return RateLimit(10)}
 func RateLimit(max int) gin.HandlerFunc{
  var mu sync.Mutex
  buckets:=map[string]authBucket{}
  var sweep time.Time
- var sweep time.Time
  return func(c *gin.Context){
  now:=time.Now();key:=c.ClientIP()
  mu.Lock()
- if now.After(sweep){if now.After(sweep){for k,v:=range buckets{if !now.Before(v.Until){delete(buckets,k)}};sweep=now.Add(time.Minute)};sweep=now.Add(time.Minute)}
+ if now.After(sweep){for k,v:=range buckets{if !now.Before(v.Until){delete(buckets,k)}};sweep=now.Add(time.Minute)}
  b,exists:=buckets[key]
  if !exists && len(buckets)>=10000{mu.Unlock();c.AbortWithStatusJSON(429,gin.H{"error":"try again later"});return}
  if !exists||!now.Before(b.Until){b=authBucket{Until:now.Add(time.Minute)}}
@@ -75,7 +70,7 @@ func RateLimit(max int) gin.HandlerFunc{
 
 func Audit() gin.HandlerFunc{return func(c *gin.Context){
  c.Next()
- if !strings.HasPrefix(c.Request.URL.Path,"/api/"){return}
+ if !strings.HasPrefix(c.Request.URL.Path,"/api/") || c.FullPath()=="/api/auth/activity"{return}
  if c.Request.Method=="GET"||c.Request.Method=="HEAD"||c.Request.Method=="OPTIONS"{return}
  var uid uint64
  if v,ok:=c.Get("user");ok{if u,ok:=v.(models.User);ok{uid=u.ID}}

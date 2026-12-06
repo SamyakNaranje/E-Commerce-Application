@@ -58,7 +58,7 @@ func (h Shopping) RemoveCart(c *gin.Context){
 }
 func (h Shopping) Wishlist(c *gin.Context){
  rows:=[]models.WishlistItem{}
- if err:=h.DB.WithContext(c.Request.Context()).Preload("Product").Where("user_id = ?",shoppingUser(c)).Order("id DESC").Find(&rows).Error;err!=nil{catalogError(c,err);return}
+ if err:=h.DB.WithContext(c.Request.Context()).Preload("Product.Category").Where("user_id = ?",shoppingUser(c)).Order("id DESC").Find(&rows).Error;err!=nil{catalogError(c,err);return}
  c.JSON(200,rows)
 }
 func (h Shopping) AddWishlist(c *gin.Context){

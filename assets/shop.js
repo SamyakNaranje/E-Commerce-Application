@@ -1,26 +1,115 @@
 'use strict';
 const $=id=>document.getElementById(id), panel=$('panel');
 let user,checkoutKey;
+if (new URLSearchParams(location.search).get('reason') === 'inactive') {
+  $('message').textContent = 'Due to inactivity, you have been logged out.';
+  history.replaceState(null,'',location.pathname);
+}
+
+const resumeCheckout = new URLSearchParams(location.search).get('next') === 'checkout';
+const resumeWishlist = new URLSearchParams(location.search).get('next') === 'wishlist';
+function switchAuthForm(signup) {
+  $('login-pane').hidden = signup;
+  $('signup-pane').hidden = !signup;
+  $(signup ? 'register-name' : 'login-email').focus();
+}
+$('show-signup').onclick = () => switchAuthForm(true);
+$('show-login').onclick = () => switchAuthForm(false);
+if (resumeCheckout) {
+  $('auth').querySelector('h2').textContent = 'Sign in or create an account to checkout';
+} else if (resumeWishlist) {
+  $('auth').querySelector('h2').textContent = 'Sign in to save to your wishlist';
+}
 function el(tag,text,parent=panel){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
 function btn(text,fn,parent=panel){const b=el('button',text,parent);b.type='button';b.onclick=()=>run(fn);return b}
-async function api(path,method='GET',body){const r=await fetch('/api'+path,{method,credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});if(r.status===204)return;const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed');return data}
+async function api(path, method='GET', body) {
+  const response = await fetch('/api'+path, {method, credentials:'same-origin',
+    headers:body?{'Content-Type':'application/json'}:{}, body:body?JSON.stringify(body):undefined});
+  sessionTracker.observe(response);
+  if (response.status===204) return;
+  const data = await response.json();
+  if (!response.ok) {
+    if (data.code==='session_inactive') {
+      if (path==='/auth/me') $('message').textContent=data.error;
+      else location.replace('/login?reason=inactive');
+    }
+    const error = Error(data.error || 'Request failed');
+    error.status = response.status;
+    error.code = data.code;
+    throw error;
+  }
+  return data;
+}
 async function run(fn){try{$('message').textContent='';await fn()}catch(e){$('message').textContent=e.message}}
 function clear(title){panel.replaceChildren();el('h2',title)}
-function show(data,parent=panel){el('pre',JSON.stringify(data,null,2),parent)}
+function show(data,parent=panel){displayDetails(data,parent)}
 function money(p){return '₹'+(p/100).toFixed(2)}
 function form(fields,submit,parent=panel){const f=el('form','',parent);for(const [name,type] of fields){const i=el('input','',f);i.name=name;i.type=type;i.placeholder=name;i.required=true;if(type==='number')i.step='any'}el('button','Submit',f);f.onsubmit=e=>{e.preventDefault();run(()=>submit(Object.fromEntries(new FormData(f))))};return f}
 let catalogSequence=0,catalogPage=1;
 async function catalog(){clear('Products');catalogPage=1;const f=form([['search','text']],()=>catalogSearch(f.elements.search.value));f.id='catalog-filters';const search=f.elements.search;search.required=false;search.maxLength=200;search.placeholder='Search products';const list=el('datalist','',f);list.id='account-suggestions';search.setAttribute('list',list.id);function select(id,options){const s=el('select','',f);s.id=id;s.setAttribute('aria-label',id);for(const [v,t] of options){const o=el('option',t,s);o.value=v}return s}const sel=select('category-filter',[['','All categories']]);for(const cat of await api('/categories')){const opt=el('option',cat.name,sel);opt.value=cat.id}for(const [id,label] of [['min_price','Minimum price (₹)'],['max_price','Maximum price (₹)']]){const i=el('input','',f);i.id=id;i.type='number';i.min='0';i.max='10000000';i.step='0.01';i.placeholder=label;i.setAttribute('aria-label',label)}select('min_rating',[['','Any rating'],['4','4 stars & above'],['3','3 stars & above'],['2','2 stars & above'],['1','1 star & above']]);select('sort',[['newest','Newest'],['price_asc','Price low to high'],['price_desc','Price high to low'],['rating','Highest rated'],['name','Name A–Z']]);select('in_stock',[['','All stock'],['true','In stock only']]);let timer;function schedule(){clearTimeout(timer);catalogSequence++;catalogPage=1;timer=setTimeout(()=>{if(f.isConnected)run(()=>catalogSearch(search.value))},300)}search.oninput=schedule;f.onchange=schedule;f.onsubmit=e=>{e.preventDefault();clearTimeout(timer);catalogPage=1;run(()=>catalogSearch(search.value))};btn('Reset filters',()=>{f.reset();schedule()},f);await catalogSearch('')}
-async function catalogSearch(search){const f=$('catalog-filters');if(!f||!f.reportValidity())return;const id=++catalogSequence;const q=new URLSearchParams({search,category_id:$('category-filter').value,page:String(catalogPage)});for(const k of ['min_rating','sort','in_stock'])if($(k).value)q.set(k,$(k).value);const min=$('min_price').value,max=$('max_price').value;if(min&&max&&Number(min)>Number(max))throw Error('Minimum price cannot exceed maximum price');for(const k of ['min_price','max_price'])if($(k).value)q.set(k,String(Math.round(Number($(k).value)*100)));const d=await api('/products?'+q);if(id!==catalogSequence||!f.isConnected)return;panel.querySelector('.grid')?.remove();$('catalog-pager')?.remove();const list=$('account-suggestions');list.replaceChildren();if(search.trim().length>=2)for(const name of [...new Set(d.items.map(p=>p.name))].slice(0,8)){const o=el('option','',list);o.value=name}const pager=el('div','');pager.id='catalog-pager';el('p',d.total+' products • Page '+catalogPage,pager);btn('Previous',()=>{catalogPage--;return catalogSearch(search)},pager).disabled=catalogPage<=1;btn('Next',()=>{catalogPage++;return catalogSearch(search)},pager).disabled=catalogPage*20>=d.total;const grid=el('div','');if(!d.items.length)el('p','No matching products. Try changing your filters.',grid);grid.className='grid';for(const p of d.items){const a=el('article','',grid);el('h3',p.name,a);el('p',p.description,a);el('p',money(p.price_paise),a);btn('Add to cart',async()=>{const c=await api('/cart');const q=c.items.find(x=>x.product.id===p.id)?.quantity||0;await api('/cart/'+p.id,'PUT',{quantity:q+1});$('message').textContent='Added to cart'},a);btn('Details',async()=>{clear(p.name);const d=await api('/products/'+p.id);el('p',d.product.description);el('p',money(d.product.price_paise));el('p',d.available?'In stock':'Out of stock');for(const x of d.images){try{const u=new URL(x.URL,location.origin);if(u.origin===location.origin||u.protocol==='https:'){const img=el('img','');img.src=u.href;img.alt=p.name;img.style.maxWidth='100%'}}catch{}}btn('Reviews',()=>reviews(p.id));btn('Back to shop',catalog)},a);btn('Reviews',()=>reviews(p.id),a);btn('Wishlist',async()=>{await api('/wishlist/'+p.id,'PUT');$('message').textContent='Saved'},a)}}
+async function catalogSearch(search){const f=$('catalog-filters');if(!f||!f.reportValidity())return;const id=++catalogSequence;const q=new URLSearchParams({search,category_id:$('category-filter').value,page:String(catalogPage)});for(const k of ['min_rating','sort','in_stock'])if($(k).value)q.set(k,$(k).value);const min=$('min_price').value,max=$('max_price').value;if(min&&max&&Number(min)>Number(max))throw Error('Minimum price cannot exceed maximum price');for(const k of ['min_price','max_price'])if($(k).value)q.set(k,String(Math.round(Number($(k).value)*100)));const d=await api('/products?'+q);if(id!==catalogSequence||!f.isConnected)return;panel.querySelector('.grid')?.remove();$('catalog-pager')?.remove();const list=$('account-suggestions');list.replaceChildren();if(search.trim().length>=2)for(const name of [...new Set(d.items.map(p=>p.name))].slice(0,8)){const o=el('option','',list);o.value=name}const pager=el('div','');pager.id='catalog-pager';el('p',d.total+' products • Page '+catalogPage,pager);btn('Previous',()=>{catalogPage--;return catalogSearch(search)},pager).disabled=catalogPage<=1;btn('Next',()=>{catalogPage++;return catalogSearch(search)},pager).disabled=catalogPage*20>=d.total;const grid=el('div','');if(!d.items.length)el('p','No matching products. Try changing your filters.',grid);grid.className='grid';for(const p of d.items){const a=el('article','',grid);el('h3',p.name,a);el('p',p.description,a);el('p',money(p.price_paise),a);btn('Add to cart',async()=>{const c=await api('/cart');const q=c.items.find(x=>x.product.id===p.id)?.quantity||0;await api('/cart/'+p.id,'PUT',{quantity:q+1});$('message').textContent='Added to cart'},a);btn('Details',async()=>{clear(p.name);const d=await api('/products/'+p.id);el('p',d.product.description);el('p',money(d.product.price_paise));el('p',d.available?'In stock':'Out of stock');for(const x of d.images){try{const u=new URL(x.URL,location.origin);if(u.origin===location.origin||u.protocol==='https:'||x.URL.startsWith('data:image/jpeg;base64,')){const img=el('img','');img.src=u.href;img.alt=p.name;img.style.maxWidth='100%'}}catch{}}btn('Reviews',()=>reviews(p.id));btn('Back to shop',catalog)},a);btn('Reviews',()=>reviews(p.id),a);btn('Wishlist',async()=>{await api('/wishlist/'+p.id,'PUT');$('message').textContent='Saved'},a)}}
 async function cart(){clear('Cart');const d=await api('/cart');for(const x of d.items){const a=el('article',x.product.name+' — '+money(x.subtotal_paise)+(x.available?'':' (Unavailable)'));btn('−',async()=>{await api('/cart/'+x.product.id,x.quantity===1?'DELETE':'PUT',x.quantity===1?undefined:{quantity:x.quantity-1});await cart()},a);el('span',' '+x.quantity+' ',a);btn('+',async()=>{await api('/cart/'+x.product.id,'PUT',{quantity:x.quantity+1});await cart()},a);btn('Remove',async()=>{await api('/cart/'+x.product.id,'DELETE');await cart()},a)}el('h3','Available total: '+money(d.available_total_paise));btn('Checkout',checkout)}
 async function checkout(){clear('Checkout');const addresses=await api('/addresses');show(addresses);const f=form([['address_id','number'],['coupon','text'],['method','text']],async v=>{if(!['upi','cod'].includes(v.method))throw Error('Use upi or cod');checkoutKey=checkoutKey||crypto.randomUUID();const o=await api('/checkout','POST',{address_id:Number(v.address_id),coupon:v.coupon,method:v.method,idempotency_key:checkoutKey});checkoutKey=null;await payment(o.id)});f.elements.coupon.required=false;f.elements.method.value='cod'}
-async function payment(id){clear('Payment');const p=await api('/orders/'+id+'/payment');show(p.payment);if(p.upi_uri&&p.upi_uri.startsWith('upi://pay?')){const a=el('a','Open UPI app');a.href=p.upi_uri;form([['reference','text']],async v=>{await api('/orders/'+id+'/payment/reference','POST',v);await orders()})}}
-async function orders(){clear('Orders');const d=await api('/orders');for(const o of d.items){const a=el('article','Order #'+o.id+' — '+o.Status);btn('Details',async()=>{clear('Order #'+o.id);const detail=await api('/orders/'+o.id);show(detail);if(o.Status==='delivered')form([['order_item_id','number'],['reason','text']],async v=>{await api('/returns','POST',{order_item_id:Number(v.order_item_id),reason:v.reason});await orders()});show(await api('/orders/'+o.id+'/shipment'))},a);btn('Payment',()=>payment(o.id),a);btn('Cancel',async()=>{if(confirm('Cancel order?')){await api('/orders/'+o.id+'/cancel','POST');await orders()}},a)}}
+async function payment(id){clear('Payment');const p=await api('/orders/'+id+'/payment');show(p.payment);if(p.upi_uri&&p.upi_uri.startsWith('upi://pay?')){renderUpiPayment(el('div',''),p);form([['reference','text']],async v=>{await api('/orders/'+id+'/payment/reference','POST',v);await orders()})}}
+async function orders(page=1){clear('Purchase history');const view=el('div','');const d=await api('/orders?page='+page);if(!view.isConnected)return;if(!d.items.length)el('p','No orders yet.',view);for(const o of d.items){const a=orderSummary(o,view);btn('Details',async()=>{clear('Order #'+o.id);const detail=await api('/orders/'+o.id);show(detail);if(o.Status==='delivered')form([['order_item_id','number'],['reason','text']],async v=>{await api('/returns','POST',{order_item_id:Number(v.order_item_id),reason:v.reason});await orders()});show(await api('/orders/'+o.id+'/shipment'))},a);btn('Payment',()=>payment(o.id),a);btn('Cancel',async()=>{if(confirm('Cancel order?')){await api('/orders/'+o.id+'/cancel','POST');await orders()}},a)}const nav=el('div','',view);nav.className='page-controls';btn('Previous',()=>orders(page-1),nav).disabled=page<=1;el('span','Page '+page,nav);btn('Next',()=>orders(page+1),nav).disabled=page*20>=d.total;}
 async function addresses(){clear('Addresses');form([['recipient','text'],['phone','tel'],['line','text'],['city','text'],['postal_code','text']],async v=>{await api('/addresses','POST',v);await addresses()});for(const a of await api('/addresses')){const row=el('article',a.Recipient+' — '+a.Line+' '+a.PostalCode+' (#'+a.id+')');btn('Edit',()=>{const f=form([['recipient','text'],['phone','tel'],['line','text'],['city','text'],['postal_code','text']],async v=>{await api('/addresses/'+a.id,'PUT',v);await addresses()},row);for(const [k,v] of Object.entries({recipient:a.Recipient,phone:a.Phone,line:a.Line,city:a.City,postal_code:a.PostalCode}))f.elements[k].value=v},row);btn('Delete',async()=>{await api('/addresses/'+a.id,'DELETE');await addresses()},row)}}
-async function wishlist(){clear('Wishlist');for(const x of await api('/wishlist')){const a=el('article',x.Product.name);btn('Remove',async()=>{await api('/wishlist/'+x.ProductID,'DELETE');await wishlist()},a)}}
-async function report(title,path){clear(title);show(await api(path))}
-async function init(){try{user=await api('/auth/me')}catch(e){$('auth').hidden=false;$('app').hidden=true;return}$('auth').hidden=true;$('app').hidden=false;const n=$('nav');n.replaceChildren();for(const [label,fn] of [['Shop',catalog],['Cart',cart],['Wishlist',wishlist],['Addresses',addresses],['Orders',orders],['Returns',()=>report('Returns','/returns')],['Refunds',()=>report('Refunds','/refunds')]])btn(label,fn,n);if(user.role==='admin'){for(const [label,path] of [['Dashboard','/admin/dashboard'],['Inventory','/admin/inventory'],['Admin orders','/admin/orders'],['Payments','/admin/payments'],['Customers','/admin/customers'],['Sales','/admin/reports/sales'],['Admin returns','/admin/returns'],['Admin refunds','/admin/refunds'],['Admin reviews','/admin/reviews'],['Delivery areas','/admin/delivery-areas'],['Coupons','/admin/coupons']])btn(label,()=>label==='Dashboard'?dashboardView():report(label,path),n);btn('Manage shop',adminActions,n);const a=el('a','CSV report',n);a.href='/api/admin/reports/sales.csv'}btn('Logout',async()=>{await api('/auth/logout','POST');location.reload()},n);await catalog()}
-for(const id of ['login','register'])$(id).onsubmit=e=>{e.preventDefault();run(async()=>{const v=Object.fromEntries(new FormData(e.target));await api('/auth/'+id,'POST',v);if(id==='register')await api('/auth/login','POST',{email:v.email,password:v.password});await init()})};run(init);
+async function wishlist() {
+  clear('My Wishlist');
+  const content = el('div','');
+  const saved = await api('/wishlist');
+  if (!content.isConnected) return;
+  if (!saved.length) {
+    el('p','Your wishlist is empty. Use the heart on a product to save it here.',content);
+    const link=el('a','Browse products',content);
+    link.href='/';
+    return;
+  }
+  el('p',saved.length+' saved '+(saved.length===1?'product':'products'),content);
+  const grid=el('div','',content);
+  grid.className='grid wishlist-products';
+  for (const entry of saved) {
+    const product=entry.Product;
+    const card=el('article','',grid);
+    el('h3',product.name,card);
+    if(product.category?.name)el('p',product.category.name,card);
+    el('strong',money(product.price_paise),card);
+    if(product.description)el('p',product.description,card);
+    if(!product.active)el('p','Currently unavailable',card);
+    btn('Remove from wishlist',async()=>{
+      await api('/wishlist/'+entry.ProductID,'DELETE');
+      if(content.isConnected)await wishlist();
+    },card).setAttribute('aria-label','Remove '+product.name+' from wishlist');
+  }
+}
+async function report(title,path){await recordList(title,path)}
+async function init() {
+  try { user = await api('/auth/me'); }
+  catch (error) {
+    if (error.status !== 401) throw error;
+    if (location.pathname !== '/login') {
+      location.replace(error.code === 'session_inactive' ? '/login?reason=inactive' : '/login');
+      return;
+    }
+    $('auth').hidden=false;
+    $('app').hidden=true;
+    return;
+  }
+  const isAdmin = user.role === 'admin';
+  const home = isAdmin ? '/admin' : '/account';
+  if (!isAdmin && resumeCheckout) {
+    location.replace('/?checkout=1');
+    return;
+  }
+  if (!isAdmin && resumeWishlist) {
+    location.replace('/?wishlist=1');
+    return;
+  }
+  if (location.pathname !== home) {
+    location.replace(home);
+    return;
+  }
+$('auth').hidden=true;$('app').hidden=false;const n=$('nav');n.replaceChildren();if(!isAdmin)for(const [label,fn] of [['My Account',profile],['Shop',catalog],['Cart',cart],['My Wishlist',wishlist],['Addresses',addresses],['Orders',orders],['Returns',()=>report('Returns','/returns')],['Refunds',()=>report('Refunds','/refunds')]])btn(label,fn,n);if(isAdmin){for(const [label,path] of [['Dashboard','/admin/dashboard'],['Inventory','/admin/inventory'],['Admin orders','/admin/orders'],['Payments','/admin/payments'],['Customers','/admin/customers'],['Sales','/admin/reports/sales'],['Admin returns','/admin/returns'],['Admin refunds','/admin/refunds'],['Admin reviews','/admin/reviews'],['Delivery areas','/admin/delivery-areas'],['Coupons','/admin/coupons']])btn(label,()=>label==='Dashboard'?dashboardView():label==='Inventory'?inventoryMenu():report(label,path),n);btn('Manage shop',adminActions,n);const a=el('a','CSV report',n);a.href='/api/admin/reports/sales.csv'}btn('Logout',async()=>{await sessionTracker.clear();await api('/auth/logout','POST');location.replace('/login')},n);if(isAdmin)await dashboardView();else await profile()}
+for(const id of ['login','register'])$(id).onsubmit=e=>{e.preventDefault();run(async()=>{const v=Object.fromEntries(new FormData(e.target));await api('/auth/'+id,'POST',v);if(id==='register')await api('/auth/login','POST',{email:v.email,password:v.password});await init()})};init().catch(e=>{$('message').textContent=e.message});
 
 async function reviews(id){clear('Product reviews');const d=await api('/products/'+id+'/reviews');el('h3',d.average_rating.toFixed(1)+' / 5 ('+d.total+' reviews)');for(const r of d.items)el('article',r.rating+' / 5 — '+r.comment);form([['rating','number'],['comment','text']],async v=>{await api('/products/'+id+'/review','PUT',{rating:Number(v.rating),comment:v.comment});await reviews(id)});btn('Delete my review',async()=>{await api('/products/'+id+'/review','DELETE');await reviews(id)})}
 function adminActions(){clear('Manage shop');
@@ -35,7 +124,7 @@ function adminActions(){clear('Manage shop');
  action('Disable coupon',[['id','number']],v=>api('/admin/coupons/'+v.id,'DELETE'));
  action('Update delivery area',[['id','number'],['postal_code','text'],['charge_paise','number'],['active','text']],v=>api('/admin/delivery-areas/'+v.id,'PUT',{postal_code:v.postal_code,charge_paise:Number(v.charge_paise),active:v.active==='true'}));
  action('Create category',[['name','text']],v=>api('/admin/categories','POST',v));
- action('Create product',[['name','text'],['sku','text'],['description','text'],['category_id','number'],['price_paise','number']],v=>api('/admin/products','POST',{...v,category_id:Number(v.category_id),price_paise:Number(v.price_paise)}));
+ // Product creation is available in Inventory.
  action('Adjust stock',[['id','number'],['delta','number'],['reason','text']],v=>api('/admin/inventory/'+v.id+'/adjust','POST',{delta:Number(v.delta),reason:v.reason}));
  action('Order status',[['id','number'],['status','text']],v=>api('/admin/orders/'+v.id+'/status','PUT',{status:v.status}));
  action('Verify payment',[['id','number'],['decision','text'],['note','text']],v=>api('/admin/orders/'+v.id+'/payment/verify','POST',{decision:v.decision,note:v.note}));

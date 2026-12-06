@@ -7,14 +7,14 @@ import (
  "sync"
  "testing"
  "time"
- "gorm.io/driver/postgres"
  "gorm.io/gorm"
+ "github.com/SamyakNaranje/E-Commerce-Application/config"
  "github.com/SamyakNaranje/E-Commerce-Application/models"
 )
 func TestInventoryConcurrencyAndRollback(t *testing.T){
- dsn:=os.Getenv("TEST_DATABASE_URL")
+ dsn:=os.Getenv("TEST_MYSQL_DSN")
  if dsn==""{t.Skip("dedicated test database required")}
- db,e:=gorm.Open(postgres.Open(dsn),&gorm.Config{});if e!=nil{t.Fatal(e)}
+ db,e:=config.OpenMySQL(dsn);if e!=nil{t.Fatal(e)}
  sqlDB,e:=db.DB();if e!=nil{t.Fatal(e)};defer sqlDB.Close()
  if e=db.AutoMigrate(&models.Category{},&models.Product{},&models.Inventory{},&models.StockMovement{});e!=nil{t.Fatal(e)}
  suffix:=fmt.Sprint(time.Now().UnixNano())

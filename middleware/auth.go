@@ -1,7 +1,11 @@
 package middleware
 
 import (
+ "errors"
+ "log/slog"
  "net/http"
+ "strconv"
+ "os"
  "github.com/gin-gonic/gin"
  "github.com/SamyakNaranje/E-Commerce-Application/services"
  "github.com/SamyakNaranje/E-Commerce-Application/models"
@@ -10,9 +14,16 @@ func Authenticate(a services.Auth) gin.HandlerFunc {
  return func(c *gin.Context){
   raw,err:=c.Cookie("session")
   if err!=nil {c.AbortWithStatusJSON(http.StatusUnauthorized,gin.H{"error":"login required"});return}
-  u,err:=a.Verify(raw)
+  u,claims,err:=a.Verify(raw)
+  if errors.Is(err,services.ErrSessionInactive) {
+   c.SetSameSite(http.SameSiteStrictMode)
+   c.SetCookie("session","",-1,"/","",os.Getenv("COOKIE_SECURE")!="false",true)
+   slog.Info("Account logged out","user_id",u.ID,"role",u.Role,"reason","inactivity")
+   c.AbortWithStatusJSON(http.StatusUnauthorized,gin.H{"error":"Due to inactivity, you have been logged out.","code":"session_inactive"});return
+  }
   if err!=nil {c.AbortWithStatusJSON(http.StatusUnauthorized,gin.H{"error":"invalid session"});return}
-  c.Set("user",u);c.Next()
+  c.Header("X-Session-Idle-Until",strconv.FormatInt(claims.IdleUntil(u.Role).UnixMilli(),10))
+  c.Set("user",u);c.Set("session_claims",claims);c.Next()
  }
 }
 func Admin(c *gin.Context){

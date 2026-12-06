@@ -21,7 +21,7 @@ Status: partial source review and hardening; not a penetration test or productio
 | DB privilege and secret management | High | Environment-based configuration retained; dedicated runtime role, private networking, secret rotation and history scan pending | config/database.go |
 
 ## Production release gates
-- Run build, race tests, PostgreSQL integration tests, govulncheck and container scan; resolve findings.
+- Run build, race tests, MySQL 8.0 integration tests, govulncheck and container scan; resolve findings.
 - Audit all SQL construction, input bounds, authorization, rendering sinks and state-changing endpoints.
 - Enforce HTTPS at a trusted reverse proxy; keep backend and database private. Configure APP_ORIGIN to the exact HTTPS origin, COOKIE_SECURE=true, unique random JWT_SECRET and a restricted database account. Never use demo credentials in production.
 - Add session revocation, explicit CSRF protection, durable audit logs and distributed rate limiting as needed.

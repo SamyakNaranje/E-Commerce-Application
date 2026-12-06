@@ -64,5 +64,5 @@ func (h Payments) List(c *gin.Context){
  rows:=[]models.Payment{}
  q:=h.DB.Order("id DESC").Limit(200)
  if s:=c.Query("status");s!=""{q=q.Where("status = ?",s)}
- if err:=q.Find(&rows).Error;err!=nil{catalogError(c,err);return};c.JSON(200,rows)
+ if err:=q.Scopes(adminListPage(c)).Find(&rows).Error;err!=nil{catalogError(c,err);return};c.JSON(200,rows)
 }

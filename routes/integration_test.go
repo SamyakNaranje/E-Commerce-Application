@@ -5,15 +5,14 @@ import(
  "net/http/httptest"
  "strings"
  "github.com/gin-gonic/gin"
- "gorm.io/gorm"
- "gorm.io/driver/postgres"
+ "github.com/SamyakNaranje/E-Commerce-Application/config"
  "github.com/SamyakNaranje/E-Commerce-Application/models"
 )
 func TestIntegrationAuth(t *testing.T){
- dsn:=os.Getenv("TEST_DATABASE_URL");if dsn==""{t.Skip("dedicated test database required")}
+ dsn:=os.Getenv("TEST_MYSQL_DSN");if dsn==""{t.Skip("dedicated test database required")}
  t.Setenv("JWT_SECRET","integration-test-secret-not-for-production")
  t.Setenv("COOKIE_SECURE","false")
- db,e:=gorm.Open(postgres.Open(dsn),&gorm.Config{});if e!=nil{t.Fatal(e)}
+ db,e:=config.OpenMySQL(dsn);if e!=nil{t.Fatal(e)}
  sqlDB,e:=db.DB();if e!=nil{t.Fatal(e)};defer sqlDB.Close()
  if e=db.AutoMigrate(&models.User{});e!=nil{t.Fatal(e)}
  email:="integration@example.invalid"

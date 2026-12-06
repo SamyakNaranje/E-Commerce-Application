@@ -9,18 +9,17 @@ import (
  "testing"
  "time"
  "github.com/gin-gonic/gin"
- "gorm.io/driver/postgres"
- "gorm.io/gorm"
+ "github.com/SamyakNaranje/E-Commerce-Application/config"
  "github.com/SamyakNaranje/E-Commerce-Application/models"
 )
 func TestCheckoutLifecycle(t *testing.T){
- dsn:=os.Getenv("TEST_DATABASE_URL");if dsn==""{t.Skip("dedicated test database required")}
+ dsn:=os.Getenv("TEST_MYSQL_DSN");if dsn==""{t.Skip("dedicated test database required")}
  t.Setenv("JWT_SECRET","integration-test-secret-not-for-production")
  t.Setenv("COOKIE_SECURE","false")
  t.Setenv("APP_ORIGIN","http://example.com")
- db,e:=gorm.Open(postgres.Open(dsn),&gorm.Config{});if e!=nil{t.Fatal(e)}
+ db,e:=config.OpenMySQL(dsn);if e!=nil{t.Fatal(e)}
  sqlDB,e:=db.DB();if e!=nil{t.Fatal(e)};defer sqlDB.Close()
- if e=db.AutoMigrate(&models.User{},&models.Category{},&models.Product{},&models.Inventory{},&models.StockMovement{},&models.Address{},&models.CartItem{},&models.DeliveryArea{},&models.Coupon{},&models.Order{},&models.OrderItem{},&models.Payment{},&models.OrderEvent{},&models.AuditLog{},&models.ReturnRequest{},&models.Refund{});e!=nil{t.Fatal(e)}
+ if e=config.Migrate(db);e!=nil{t.Fatal(e)}
  suffix:=fmt.Sprint(time.Now().UnixNano())
  email:="checkout-"+suffix+"@example.invalid"
  r:=gin.New();Register(r,db)
@@ -38,6 +37,9 @@ func TestCheckoutLifecycle(t *testing.T){
  cat:=models.Category{Name:"Test "+suffix};create(&cat)
  p:=models.Product{Name:"Test product",SKU:suffix,CategoryID:cat.ID,PricePaise:10000,Active:true};create(&p)
  create(&models.Inventory{ProductID:p.ID,Quantity:3})
+ w=call("GET",fmt.Sprintf("/api/products?search=tEsT+pRoDuCt&category_id=%d",cat.ID),"",200)
+ var catalog struct{Total int64 `json:"total"`}
+ if e=json.Unmarshal(w.Body.Bytes(),&catalog);e!=nil||catalog.Total!=1{t.Fatalf("case-insensitive catalog search: %s",w.Body)}
  area:=models.DeliveryArea{PostalCode:"999999",ChargePaise:1000,Active:true}
  if e:=db.Where("postal_code = ?",area.PostalCode).Assign(area).FirstOrCreate(&area).Error;e!=nil{t.Fatal(e)}
  w=call("POST","/api/addresses",`{"recipient":"Test","phone":"9876543210","line":"Test street","city":"Test city","postal_code":"999999"}`,201)
@@ -79,7 +81,14 @@ func TestCheckoutLifecycle(t *testing.T){
  call("POST",fmt.Sprintf("/api/admin/orders/%d/payment/verify",paidOrder.ID),`{"decision":"approve","note":"Test verification"}`,403)
  cookie=adminCookie
  adminPath:=fmt.Sprintf("/api/admin/orders/%d",paidOrder.ID)
- call("POST",adminPath+"/payment/verify",`{"decision":"approve","note":"Test verification"}`,200)
+ call("POST",adminPath+"/payment/verify",`{"decision":"approve","note":"Test verification"}`,204)
+ ist:=time.FixedZone("IST",5*60*60+30*60)
+ now:=time.Now().In(ist)
+ paidAt:=time.Date(now.Year(),now.Month(),now.Day(),0,15,0,0,ist).AddDate(0,0,-1)
+ if e=db.Model(&models.Payment{}).Where("order_id = ?",paidOrder.ID).Update("updated_at",paidAt.UTC()).Error;e!=nil{t.Fatal(e)}
+ w=call("GET","/api/admin/reports/sales?days=2","",200)
+ var sales []struct{Day string `json:"day"`; GrossPaise int64 `json:"gross_paise"`}
+ if e=json.Unmarshal(w.Body.Bytes(),&sales);e!=nil||len(sales)!=2||sales[0].Day!=paidAt.Format("2006-01-02")||sales[0].GrossPaise<11000{t.Fatalf("sales grouped by IST day: %s",w.Body)}
  for _,status:=range []string{"packed","shipped","delivered"}{call("PUT",adminPath+"/status",fmt.Sprintf(`{"status":%q}`,status),200)}
  var item models.OrderItem
  if e=db.Where("order_id = ?",paidOrder.ID).First(&item).Error;e!=nil{t.Fatal(e)}

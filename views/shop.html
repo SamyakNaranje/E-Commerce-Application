@@ -1,3 +1,56 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Beauty Hub | Account</title><style>
-body{margin:0;background:#fffbf9;color:#302125;font:16px system-ui}main{max-width:1100px;margin:auto;padding:20px}h1,h2{font-family:Georgia;color:#762941}button,input,select{font:inherit;padding:10px;border:1px solid #edddd9;border-radius:8px}button{background:#762941;color:white;cursor:pointer}form,section{background:white;border:1px solid #edddd9;border-radius:12px;padding:16px;margin:12px 0}form{display:flex;flex-wrap:wrap;gap:8px}nav{display:flex;flex-wrap:wrap;gap:8px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}article{border:1px solid #edddd9;padding:12px;border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}#message{color:#762941}a{color:#762941} [hidden]{display:none!important}
-</style></head><body><main><h1>Beauty Hub</h1><a href="/legacy">Original storefront preview</a><p id="message" role="status"></p><div id="auth"><h2>Sign in</h2><form id="login"><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required><button>Login</button></form><h2>Create account</h2><form id="register"><input name="name" placeholder="Name" required><input name="email" type="email" placeholder="Email" required><input name="password" type="password" minlength="12" placeholder="Password" required><button>Register</button></form></div><div id="app" hidden><nav id="nav"></nav><section id="panel"></section></div></main><script src="/assets/shop.js" defer></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Beauty Hub | Account</title>
+  <link rel="stylesheet" href="/assets/admin.css">
+  <link rel="stylesheet" href="/assets/account.css">
+</head>
+<body>
+  <main>
+    <header class="account-header">
+      <h1>Beauty Hub</h1>
+      <a href="/">Back to shop</a>
+    </header>
+    <p id="message" role="status"></p>
+    <div id="auth" hidden>
+      <div class="sign-in-panel">
+        <div id="login-pane">
+          <p class="login-eyebrow">Welcome to</p>
+          <h2>Beauty Hub</h2>
+          <form id="login">
+            <label for="login-email">Email address</label>
+            <input id="login-email" name="email" type="email" autocomplete="username" required>
+            <label for="login-password">Password</label>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+            <button type="submit">Log in</button>
+          </form>
+          <p class="login-switch">New to Beauty Hub? <button type="button" id="show-signup">Create an account</button></p>
+        </div>
+        <div id="signup-pane" hidden>
+          <h2 id="signup-title">Create account</h2>
+          <form id="register">
+            <label for="register-name">Full name</label>
+            <input id="register-name" name="name" autocomplete="name" required>
+            <label for="register-email">Email address</label>
+            <input id="register-email" name="email" type="email" autocomplete="email" required>
+            <label for="register-password">Password</label>
+            <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" required>
+            <button type="submit">Create account</button>
+          </form>
+          <p class="login-switch">Already have an account? <button type="button" id="show-login">Log in</button></p>
+        </div>
+      </div>
+      <img class="login-hero" src="/assets/shop-hero.jpg" alt="A burgundy handbag, rose makeup and gold hoops in warm sunlight">
+    </div>
+    <div id="app" hidden><nav id="nav"></nav><section id="panel"></section></div>
+  </main>
+<script src="/assets/qrcode.js" defer></script>
+<script src="/assets/upi-payment.js" defer></script>
+  <script src="/assets/session.js" defer></script>
+  <script src="/assets/admin.js" defer></script>
+  <script src="/assets/profile.js" defer></script>
+  <script src="/assets/shop.js" defer></script>
+</body>
+</html>

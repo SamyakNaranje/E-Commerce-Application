@@ -46,7 +46,7 @@ func(h Delivery) Check(c *gin.Context){
 }
 func(h Delivery) Areas(c *gin.Context){
  rows:=[]models.DeliveryArea{}
- if e:=h.DB.Order("postal_code").Limit(1000).Find(&rows).Error;e!=nil{catalogError(c,e);return};c.JSON(200,rows)
+ if e:=h.DB.Order("postal_code").Limit(1000).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return};c.JSON(200,rows)
 }
 func(h Delivery) SaveArea(c *gin.Context){
  var in struct{PostalCode string `json:"postal_code" binding:"required"`;ChargePaise *int64 `json:"charge_paise" binding:"required"`;Active *bool `json:"active" binding:"required"`}

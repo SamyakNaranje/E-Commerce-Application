@@ -11,14 +11,15 @@ type Base struct {
 type User struct {
  Base
  Name string `gorm:"not null" json:"name"`
- Email string `gorm:"uniqueIndex;not null" json:"email"`
+ Email string `gorm:"size:254;uniqueIndex;not null" json:"email"`
+ Phone string `gorm:"size:10;not null;default:''" json:"phone"`
  PasswordHash string `gorm:"not null" json:"-"`
  Role string `gorm:"not null;default:customer;check:role IN ('admin','customer')" json:"role"`
  Active bool `gorm:"not null;default:true" json:"active"`
 }
 type Category struct {
  Base
- Name string `gorm:"uniqueIndex;not null" json:"name"`
+ Name string `gorm:"size:120;uniqueIndex;not null" json:"name"`
 }
 type Product struct {
  Base
@@ -26,7 +27,7 @@ type Product struct {
  Category Category `json:"category,omitempty"`
  Name string `gorm:"not null" json:"name"`
  Description string `json:"description"`
- SKU string `gorm:"uniqueIndex;not null" json:"sku"`
+ SKU string `gorm:"size:80;uniqueIndex;not null" json:"sku"`
  PricePaise int64 `gorm:"not null;check:price_paise >= 0" json:"price_paise"`
  Active bool `gorm:"not null;default:true" json:"active"`
 }
@@ -76,7 +77,7 @@ type WishlistItem struct {
 }
 type Coupon struct {
  Base
- Code string `gorm:"uniqueIndex;not null"`
+ Code string `gorm:"size:80;uniqueIndex;not null"`
  DiscountPercent int64 `gorm:"check:discount_percent BETWEEN 1 AND 100"`
  ExpiresAt time.Time
  Active bool
@@ -84,7 +85,7 @@ type Coupon struct {
 type Order struct {
  Base
  UserID uint64 `gorm:"not null;index;uniqueIndex:checkout_user_key"`
- CheckoutKey string `gorm:"not null;uniqueIndex:checkout_user_key" json:"-"`
+ CheckoutKey string `gorm:"size:100;not null;uniqueIndex:checkout_user_key" json:"-"`
  SubtotalPaise int64
  DiscountPaise int64
  DeliveryChargePaise int64
@@ -141,7 +142,7 @@ type Review struct {
 }
 type DeliveryArea struct {
  Base
- PostalCode string `gorm:"uniqueIndex;not null"`
+ PostalCode string `gorm:"size:6;uniqueIndex;not null"`
  ChargePaise int64 `gorm:"check:charge_paise >= 0"`
  Active bool
 }

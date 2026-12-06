@@ -2,6 +2,7 @@ package controllers
 
 import (
  "errors"
+ "log/slog"
  "net/url"
  "strconv"
  "strings"
@@ -19,7 +20,7 @@ type productInput struct {
 }
 func (h Catalog) List(c *gin.Context){
  q:=h.DB.WithContext(c.Request.Context()).Model(&models.Product{}).Where("active = ?",true)
- if s:=strings.TrimSpace(c.Query("search"));s!="" {if len(s)>200 {c.JSON(400,gin.H{"error":"Search must be at most 200 characters"});return}; for _,word:=range strings.Fields(s){pattern:="%"+word+"%";q=q.Where("(name ILIKE ? OR description ILIKE ? OR sku ILIKE ?)",pattern,pattern,pattern)}}
+ if s:=strings.TrimSpace(c.Query("search"));s!="" {if len(s)>200 {c.JSON(400,gin.H{"error":"Search must be at most 200 characters"});return}; for _,word:=range strings.Fields(s){pattern:="%"+word+"%";q=q.Where("(name COLLATE utf8mb4_0900_as_ci LIKE ? OR description COLLATE utf8mb4_0900_as_ci LIKE ? OR sku COLLATE utf8mb4_0900_as_ci LIKE ?)",pattern,pattern,pattern)}}
  if s:=c.Query("category_id");s!="" {id,e:=strconv.ParseUint(s,10,64);if e!=nil {c.JSON(400,gin.H{"error":"invalid category"});return};q=q.Where("category_id = ?",id)}
  for _,filter:=range []struct{key,condition string}{{"min_price","price_paise >= ?"},{"max_price","price_paise <= ?"}}{
  if raw:=c.Query(filter.key);raw!=""{v,e:=strconv.ParseInt(raw,10,64);if e!=nil||v<0||v>1000000000{c.JSON(400,gin.H{"error":"Invalid price filter (use paise)"});return};q=q.Where(filter.condition,v)}
@@ -58,16 +59,28 @@ func catalogError(c *gin.Context,err error){
  c.JSON(500,gin.H{"error":"database operation failed"})
 }
 func (h Catalog) Create(c *gin.Context){
- var in productInput
+ var in struct {
+  productInput
+  Quantity int64 `json:"quantity" binding:"gte=0,lte=1000000000"`
+  Image string `json:"image"`
+ }
  if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Name)=="" || strings.TrimSpace(in.SKU)=="" {c.JSON(400,gin.H{"error":"invalid product"});return}
+ photo,ok:=productPhoto(in.Image); if !ok {c.JSON(400,gin.H{"error":"Invalid product image"});return}
  p:=models.Product{Name:strings.TrimSpace(in.Name),SKU:strings.TrimSpace(in.SKU),Description:in.Description,CategoryID:in.CategoryID,PricePaise:in.PricePaise,Active:true}
  err:=h.DB.Transaction(func(tx *gorm.DB)error{
  var cat models.Category
  if e:=tx.First(&cat,in.CategoryID).Error;e!=nil{return e}
  if e:=tx.Create(&p).Error;e!=nil{return e}
- return tx.Create(&models.Inventory{ProductID:p.ID,Quantity:0}).Error
+ if e:=tx.Create(&models.Inventory{ProductID:p.ID,Quantity:in.Quantity}).Error;e!=nil{return e}
+ if in.Quantity>0 {
+  if e:=tx.Create(&models.StockMovement{ProductID:p.ID,Delta:in.Quantity,Reason:"Opening stock"}).Error;e!=nil{return e}
+ }
+ if photo!="" {return tx.Create(&models.ProductImage{ProductID:p.ID,URL:photo}).Error}
+ return nil
  })
- if err!=nil {catalogError(c,err);return};c.JSON(201,p)
+ if err!=nil {catalogError(c,err);return}
+ slog.Info("Product added","admin_id",shoppingUser(c),"product_id",p.ID,"name",p.Name,"sku",p.SKU,"opening_stock",in.Quantity)
+ c.JSON(201,p)
 }
 func (h Catalog) Update(c *gin.Context){
  var in productInput
