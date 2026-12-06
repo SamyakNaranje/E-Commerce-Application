@@ -63,6 +63,10 @@ func (h Payments) Verify(c *gin.Context){
 func (h Payments) List(c *gin.Context){
  rows:=[]models.Payment{}
  q:=h.DB.Order("id DESC").Limit(200)
- if s:=c.Query("status");s!=""{q=q.Where("status = ?",s)}
+ if s:=c.Query("status");s=="open" {
+  q=q.Where("status IN ?",[]string{"pending","submitted"})
+ } else if s!="" {
+  q=q.Where("status = ?",s)
+ }
  if err:=q.Scopes(adminListPage(c)).Find(&rows).Error;err!=nil{catalogError(c,err);return};c.JSON(200,rows)
 }

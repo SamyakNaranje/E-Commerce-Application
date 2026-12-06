@@ -8,3 +8,48 @@
 .profile-editor{display:grid;gap:12px}
 .profile-editor label{display:grid;gap:5px;min-width:0}
 .profile-editor input{min-width:0}
+.inventory-row-actions{display:flex;gap:6px}
+.customer-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.inventory-row-icon{display:inline-grid;place-items:center;min-width:40px;min-height:40px;padding:4px;border:1px solid #d7c4ca;border-radius:8px;background:#fff;color:#762941;font-size:1.15rem;line-height:1}
+.inventory-row-icon:hover,.inventory-row-icon:focus-visible,.inventory-row-icon[aria-expanded="true"]{background:#f7e9ec}
+.inventory-row-icon.danger{color:#a01d37}
+
+.inventory-delete-dialog{box-sizing:border-box;width:min(420px,calc(100% - 32px));padding:26px;border:1px solid #e8d8dd;border-radius:16px;background:#fffbf9;color:#302125;box-shadow:0 18px 65px #30212540}
+.inventory-delete-dialog::backdrop{background:#30121e80}
+.inventory-delete-dialog h2{margin:0 0 10px}
+.inventory-delete-dialog p{margin:0;line-height:1.5;overflow-wrap:anywhere}
+.inventory-delete-dialog form{display:flex;justify-content:flex-end;gap:10px;background:none;border:0;padding:0;margin:24px 0 0}
+.inventory-delete-dialog button{min-height:44px;padding-inline:18px}
+.inventory-delete-dialog .delete-cancel{background:white;color:#762941;border-color:#d7c4ca}
+.inventory-delete-dialog .delete-confirm{background:#762941;color:white;border-color:#762941}
+.inventory-delete-dialog button:focus-visible{outline:2px solid #762941;outline-offset:2px}
+
+.record-table .inventory-stock-cell,.record-table .inventory-stock-heading{width:1%;text-align:center;vertical-align:middle}
+.inventory-stock-dot{display:inline-block;width:10px;height:10px;border:1px solid #0003;border-radius:50%}
+.inventory-stock-dot.low{background:#dc263f}
+.inventory-stock-dot.medium{background:#e7ff00}
+.inventory-stock-dot.high{background:#17974c}
+
+.account-step-heading{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+#panel .account-step-heading h2{margin:0}
+.account-step-back{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;padding:0;border:1px solid #d7c4ca;border-radius:50%;background:#fff;color:#762941;font-size:1.4rem;line-height:1}
+.account-step-back:hover,.account-step-back:focus-visible{background:#f7e9ec}
+
+
+.dashboard-metric {
+  display: grid;
+  align-content: center;
+  gap: .65rem;
+  min-height: 106px;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid #ecd8d6;
+  border-radius: .6rem;
+  background: #fff;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+.dashboard-metric span { font-weight: 700; }
+.dashboard-metric strong { color: #782642; font: 700 1.6rem Georgia, serif; }
+.dashboard-metric:hover, .dashboard-metric:focus-visible { border-color: #782642; background: #fff7f8; }

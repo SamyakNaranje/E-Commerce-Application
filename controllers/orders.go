@@ -16,12 +16,38 @@ func (h Orders) list(c *gin.Context,admin bool){
  page,e:=strconv.Atoi(c.DefaultQuery("page","1"))
  if e!=nil || page<1 || page>100000{c.JSON(400,gin.H{"error":"invalid page"});return}
  q:=h.DB.WithContext(c.Request.Context()).Model(&models.Order{})
- if !admin{q=q.Where("user_id = ?",shoppingUser(c))}
+ if !admin {
+  q=q.Where("user_id = ?",shoppingUser(c))
+ } else if customer:=c.Query("user_id");customer!="" {
+  id,err:=strconv.ParseUint(customer,10,64)
+  if err!=nil || id==0 {c.JSON(400,gin.H{"error":"invalid customer ID"});return}
+  q=q.Where("user_id = ?",id)
+ }
  if s:=c.Query("status");s!=""{q=q.Where("status = ?",s)}
+ if admin && c.Query("today")=="true" {
+  today:=shopToday()
+  q=q.Where("created_at >= ? AND created_at < ?",today.UTC(),today.AddDate(0,0,1).UTC())
+ }
  var total int64
  if e:=q.Count(&total).Error;e!=nil{catalogError(c,e);return}
  rows:=[]models.Order{}
+ if admin {
+  q=q.Preload("User",func(db *gorm.DB)*gorm.DB{return db.Select("id","name","email")})
+ }
  if e:=q.Preload("Items").Order("id DESC").Limit(20).Offset((page-1)*20).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return}
+ if admin {
+  type adminOrder struct {
+   models.Order
+   CustomerName string `json:"customer_name"`
+   CustomerEmail *string `json:"customer_email"`
+  }
+  result:=make([]adminOrder,0,len(rows))
+  for _,row:=range rows {
+   result=append(result,adminOrder{Order:row,CustomerName:row.User.Name,CustomerEmail:row.User.Email})
+  }
+  c.JSON(200,gin.H{"items":result,"total":total,"page":page})
+  return
+ }
  c.JSON(200,gin.H{"items":rows,"total":total,"page":page})
 }
 func(h Orders) List(c *gin.Context){h.list(c,false)}
@@ -48,7 +74,10 @@ func(h Orders) transition(c *gin.Context,next string,admin bool){
  if o.Status==next{return nil}
  var p models.Payment
  if e:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("order_id = ?",o.ID).First(&p).Error;e!=nil{return e}
- if !allowedOrderTransition(o.Status,next,p.Method,p.Status,admin){return errOrderState}
+ pickupCollection:=o.Fulfillment=="pickup" && o.Status=="packed" && next=="delivered"
+ fromState:=o.Status
+ if pickupCollection {fromState="shipped"}
+ if (o.Fulfillment=="pickup" && next=="shipped") || !allowedOrderTransition(fromState,next,p.Method,p.Status,admin){return errOrderState}
  switch next{
  case "cancelled":
  if (o.Status!="pending" && o.Status!="confirmed") || p.Status!="pending"{return errOrderState}
@@ -63,7 +92,7 @@ func(h Orders) transition(c *gin.Context,next string,admin bool){
  case "shipped":
  if !admin || o.Status!="packed"{return errOrderState}
  case "delivered":
- if !admin || o.Status!="shipped"{return errOrderState}
+ if !admin || (o.Status!="shipped" && !pickupCollection){return errOrderState}
  if p.Method=="cod" && p.Status=="pending"{if e:=tx.Model(&p).Update("status","paid").Error;e!=nil{return e}}else if p.Status!="paid"{return errOrderState}
  default:return errOrderState
  }

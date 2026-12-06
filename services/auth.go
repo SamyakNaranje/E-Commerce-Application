@@ -2,6 +2,7 @@ package services
 
 import (
  "errors"
+ "regexp"
  "log/slog"
  "unicode"
  "strings"
@@ -23,6 +24,7 @@ var ErrSessionInactive = errors.New("session expired due to inactivity")
 
 type Claims struct {
  UserID uint64 `json:"uid"`
+ SessionVersion int `json:"sv,omitempty"`
  Activity *jwt.NumericDate `json:"activity,omitempty"`
  AdminActivity *jwt.NumericDate `json:"admin_activity,omitempty"`
  jwt.RegisteredClaims
@@ -38,23 +40,41 @@ func strongPassword(p string)bool{
  for _,r:=range p{if unicode.IsControl(r){return false};upper=upper||unicode.IsUpper(r);lower=lower||unicode.IsLower(r);digit=digit||unicode.IsDigit(r);symbol=symbol||unicode.IsPunct(r)||unicode.IsSymbol(r)}
  return upper&&lower&&digit&&symbol
 }
-func (a Auth) Register(name,email,password string) error {
+func ValidProfileAvatar(value string) bool {
+ return value=="" || value=="male" || value=="female"
+}
+
+var mobilePattern=regexp.MustCompile("^[6-9][0-9]{9}$")
+
+func (a Auth) Register(name,email,password,avatar,phone,customerType string) error {
+ phone=strings.TrimSpace(phone)
+ if customerType=="" {customerType="retail"}
+ if (phone!="" && !mobilePattern.MatchString(phone)) || (customerType!="retail" && customerType!="wholesale") {return errors.New("invalid registration details")}
+ if !ValidProfileAvatar(avatar) {return errors.New("invalid profile avatar")}
  email=strings.ToLower(strings.TrimSpace(email))
  name=strings.TrimSpace(name)
- addr,err:=mail.ParseAddress(email)
- if err!=nil || addr.Address!=email || len(email)>254 || len(name)==0 || len(name)>120 || !strongPassword(password) { return errors.New("invalid registration") }
+ if (email=="" && phone=="") || len(name)==0 || len(name)>120 || !strongPassword(password) {return errors.New("invalid registration")}
+ if email!="" {
+  addr,err:=mail.ParseAddress(email)
+  if err!=nil || addr.Address!=email || len(email)>254 {return errors.New("invalid email address")}
+ }
  hash,err:=bcrypt.GenerateFromPassword([]byte(password),bcrypt.DefaultCost)
  if err!=nil{return err}
- user:=models.User{Name:name,Email:email,PasswordHash:string(hash),Role:"customer",Active:true}
+ user:=models.User{Name:name,PasswordHash:string(hash),Role:"customer",Active:true,ProfileAvatar:avatar,Phone:phone,CustomerType:customerType}
+ if email!="" {user.Email=&email}
+ if phone!="" {user.LoginPhone=&phone}
  if err:=a.DB.Create(&user).Error;err!=nil{return err}
  slog.Info("Customer account created","user_id",user.ID,"role",user.Role)
  return nil
 }
-func (a Auth) Login(email,password string)(string,int,error){
+func (a Auth) Login(identifier,password string)(string,int,error){
  ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
  var u models.User
- if len(email)>254 || len(password)==0 || len(password)>72 || a.DB.WithContext(ctx).Where("email = ?",strings.ToLower(strings.TrimSpace(email))).First(&u).Error!=nil || !u.Active || bcrypt.CompareHashAndPassword([]byte(u.PasswordHash),[]byte(password))!=nil {return "",0,errors.New("invalid credentials")}
- claims:=Claims{UserID:u.ID,RegisteredClaims:jwt.RegisteredClaims{Issuer:"ecommerce"}}
+ identifier=strings.ToLower(strings.TrimSpace(identifier))
+ query:=a.DB.WithContext(ctx).Omit("ProfilePhoto")
+ if mobilePattern.MatchString(identifier) {query=query.Where("login_phone = ?",identifier)} else {query=query.Where("email = ?",identifier)}
+ if len(identifier)>254 || len(password)==0 || len(password)>72 || query.First(&u).Error!=nil || !u.Active || bcrypt.CompareHashAndPassword([]byte(u.PasswordHash),[]byte(password))!=nil {return "",0,errors.New("invalid credentials")}
+ claims:=Claims{UserID:u.ID,SessionVersion:u.SessionVersion,RegisteredClaims:jwt.RegisteredClaims{Issuer:"ecommerce"}}
  token,age,err:=claims.RefreshActivity(u.Role)
  if err==nil{slog.Info("Account logged in","user_id",u.ID,"role",u.Role)}
  return token,age,err
@@ -67,8 +87,8 @@ func (a Auth) Verify(raw string)(models.User,*Claims,error){
  token,err:=jwt.ParseWithClaims(raw,claims,func(t *jwt.Token)(interface{},error){return key,nil},jwt.WithValidMethods([]string{"HS256"}),jwt.WithIssuer("ecommerce"),jwt.WithExpirationRequired(),jwt.WithIssuedAt())
  if err!=nil || !token.Valid || claims.UserID==0{return u,nil,errors.New("invalid token")}
  ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
- err=a.DB.WithContext(ctx).First(&u,claims.UserID).Error
- if err!=nil || !u.Active{return u,nil,errors.New("inactive account")}
+ err=a.DB.WithContext(ctx).Omit("ProfilePhoto").First(&u,claims.UserID).Error
+ if err!=nil || !u.Active || claims.SessionVersion!=u.SessionVersion{return u,nil,errors.New("inactive or expired session")}
  if !time.Now().Before(claims.IdleUntil(u.Role)) {
   return u,nil,ErrSessionInactive
  }
@@ -94,4 +114,21 @@ func (claims *Claims) RefreshActivity(role string) (string,int,error) {
  claims.ExpiresAt=jwt.NewNumericDate(claims.IdleUntil(role).Add(time.Minute))
  token,err:=jwt.NewWithClaims(jwt.SigningMethodHS256,claims).SignedString(key)
  return token,int(claims.ExpiresAt.Sub(now).Seconds())+1,err
+}
+
+func (a Auth) ChangePassword(userID uint64, current, next string) error {
+ if !strongPassword(next) || current==next || len(current)>72 {
+  return errors.New("Choose a different password that meets the requirements.")
+ }
+ var user models.User
+ if err:=a.DB.Select("id","password_hash").Where("id = ? AND active = ?",userID,true).First(&user).Error;err!=nil ||
+  bcrypt.CompareHashAndPassword([]byte(user.PasswordHash),[]byte(current))!=nil {
+  return errors.New("The current password is incorrect.")
+ }
+ hash,err:=bcrypt.GenerateFromPassword([]byte(next),bcrypt.DefaultCost)
+ if err!=nil{return errors.New("Could not change the password.")}
+ update:=a.DB.Model(&models.User{}).Where("id = ? AND password_hash = ? AND active = ?",userID,user.PasswordHash,true).
+  Updates(map[string]interface{}{"password_hash":string(hash),"session_version":gorm.Expr("session_version + 1")})
+ if update.Error!=nil || update.RowsAffected!=1 {return errors.New("Could not change the password.")}
+ return nil
 }

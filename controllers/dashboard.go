@@ -8,16 +8,35 @@ import (
  "github.com/SamyakNaranje/E-Commerce-Application/models"
 )
 type Dashboard struct{DB *gorm.DB}
+func shopToday() time.Time {
+ now:=time.Now().In(time.FixedZone("IST",19800))
+ return time.Date(now.Year(),now.Month(),now.Day(),0,0,0,0,now.Location())
+}
+
 func(h Dashboard) Summary(c *gin.Context){
  db:=h.DB.WithContext(c.Request.Context())
  out:=gin.H{}
+ today:=shopToday()
+ var todayOrders int64
+ if err:=db.Model(&models.Order{}).Where("created_at >= ? AND created_at < ?",today.UTC(),today.AddDate(0,0,1).UTC()).Count(&todayOrders).Error;err!=nil {catalogError(c,err);return}
+ out["orders_today"]=todayOrders
+ var nearExpiry,expired int64
+ products:=db.Model(&models.Inventory{}).Joins("JOIN products ON products.id = inventories.product_id").Where("products.active = ? AND products.expiry_date <> ?",true,"")
+ if err:=products.Session(&gorm.Session{}).Where("expiry_date BETWEEN ? AND ?",today.Format(catalogDate),today.AddDate(0,0,30).Format(catalogDate)).Count(&nearExpiry).Error;err!=nil {catalogError(c,err);return}
+ if err:=products.Session(&gorm.Session{}).Where("expiry_date < ?",today.Format(catalogDate)).Count(&expired).Error;err!=nil {catalogError(c,err);return}
+ out["expiring_within_30_days"]=nearExpiry
+ out["expired_products"]=expired
+ var margin int64
+ err:=db.Table(costedMarginTable).Select("COALESCE(SUM(margin_paise),0)").Scan(&margin).Error
+ if err!=nil {catalogError(c,err);return}
+ out["gross_margin_costed_orders_paise"]=margin
  for _,v:=range []struct{key string;model interface{};where string}{
  {"customers",&models.User{},"role = 'customer'"},
  {"orders",&models.Order{},"1=1"},
  {"pending_orders",&models.Order{},"status = 'pending'"},
  {"pending_payments",&models.Payment{},"status IN ('pending','submitted')"},
- {"low_stock",&models.Inventory{},"quantity BETWEEN 1 AND 9"},
- {"out_of_stock",&models.Inventory{},"quantity = 0"},
+ {"low_stock",&models.Inventory{},"quantity BETWEEN 1 AND 9 AND product_id IN (SELECT id FROM products WHERE active = TRUE)"},
+ {"out_of_stock",&models.Inventory{},"quantity = 0 AND product_id IN (SELECT id FROM products WHERE active = TRUE)"},
  {"pending_returns",&models.ReturnRequest{},"status = 'pending'"},
  {"pending_refunds",&models.Refund{},"status = 'pending'"},
  }{
@@ -30,6 +49,30 @@ func(h Dashboard) Summary(c *gin.Context){
  out["gross_paid_paise"]=gross;out["completed_refunds_paise"]=refund;out["net_receipts_paise"]=gross-refund
  c.JSON(200,out)
 }
+const costedMarginTable = `(
+  SELECT o.id AS order_id, o.subtotal_paise-o.discount_paise AS merchandise_paise,
+   SUM(oi.quantity*oi.unit_cost_paise) AS cost_paise, (o.subtotal_paise-o.discount_paise-SUM(oi.quantity*oi.unit_cost_paise)) AS margin_paise
+  FROM orders o JOIN order_items oi ON oi.order_id=o.id
+  JOIN payments p ON p.order_id=o.id AND p.status='paid'
+  WHERE o.status='delivered' AND NOT EXISTS (
+   SELECT 1 FROM return_requests rr JOIN order_items returned ON returned.id=rr.order_item_id
+   JOIN refunds r ON r.return_request_id=rr.id WHERE returned.order_id=o.id AND r.status='completed'
+  )
+  GROUP BY o.id,o.subtotal_paise,o.discount_paise HAVING MIN(oi.unit_cost_paise)>0
+ ) AS costed`
+
+func(h Dashboard) Margins(c *gin.Context) {
+ rows:=[]struct {
+  OrderID uint64 `json:"order_id"`
+  MerchandisePaise int64 `json:"merchandise_paise"`
+  CostPaise int64 `json:"cost_paise"`
+  MarginPaise int64 `json:"margin_paise"`
+ }{}
+ q:=h.DB.WithContext(c.Request.Context()).Table(costedMarginTable).Order("order_id DESC").Limit(10)
+ if err:=q.Scopes(adminListPage(c)).Find(&rows).Error;err!=nil {catalogError(c,err);return}
+ c.JSON(200,rows)
+}
+
 type salesRow struct{Day string `json:"day"`;Orders int64 `json:"orders"`;GrossPaise int64 `json:"gross_paise"`}
 func(h Dashboard) sales(c *gin.Context)([]salesRow,bool){
  days,e:=strconv.Atoi(c.DefaultQuery("days","30"))
@@ -66,5 +109,19 @@ func(h Dashboard) Customers(c *gin.Context){
  page,e:=strconv.Atoi(c.DefaultQuery("page","1"))
  if e!=nil||page<1||page>100000{c.JSON(400,gin.H{"error":"invalid page"});return}
  rows:=[]models.User{}
- if e:=h.DB.Where("role = ?","customer").Order("id DESC").Limit(50).Offset((page-1)*50).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return};c.JSON(200,rows)
+ if e:=h.DB.Omit("ProfilePhoto","PasswordHash").Where("role = ?","customer").Order("id DESC").Limit(50).Offset((page-1)*50).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return};c.JSON(200,rows)
+}
+
+func (h Dashboard) CustomerPhoto(c *gin.Context) {
+ var customer models.User
+ err := h.DB.WithContext(c.Request.Context()).
+  Select("id", "profile_photo").
+  Where("id = ? AND role = ?", c.Param("id"), "customer").
+  First(&customer).Error
+ if err != nil {
+  catalogError(c, err)
+  return
+ }
+ c.Header("Cache-Control", "private, no-store")
+ c.JSON(200, gin.H{"photo": customer.ProfilePhoto})
 }

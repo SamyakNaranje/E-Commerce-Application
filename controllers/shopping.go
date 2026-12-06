@@ -3,6 +3,7 @@ package controllers
 import (
  "strconv"
  "errors"
+ "time"
  "github.com/gin-gonic/gin"
  "gorm.io/gorm"
  "gorm.io/gorm/clause"
@@ -19,10 +20,11 @@ func (h Shopping) Cart(c *gin.Context){
  var stock models.Inventory
  err:=h.DB.First(&stock,"product_id = ?",r.ProductID).Error
  if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound){catalogError(c,err);return}
- subtotal:=r.Quantity*r.Product.PricePaise
- available:=r.Product.Active && stock.Quantity>=r.Quantity
+ unitPrice:=r.Product.SellingPrice(c.MustGet("user").(models.User),r.Quantity)
+ subtotal:=r.Quantity*unitPrice
+ available:=r.Product.Active && !r.Product.Expired(time.Now()) && stock.Quantity>=r.Quantity
  if available{total+=subtotal}
- items=append(items,gin.H{"product":r.Product,"quantity":r.Quantity,"subtotal_paise":subtotal,"available":available})
+ items=append(items,gin.H{"product":r.Product,"quantity":r.Quantity,"subtotal_paise":subtotal,"unit_price_paise":unitPrice,"available":available})
  }
  c.JSON(200,gin.H{"items":items,"available_total_paise":total})
 }
@@ -38,7 +40,7 @@ func (h Shopping) SetCart(c *gin.Context){
  if e:=tx.Where("id = ? AND active = ?",id,true).First(&p).Error;e!=nil{return e}
  var stock models.Inventory
  if e:=tx.First(&stock,"product_id = ?",id).Error;e!=nil{return e}
- if stock.Quantity<in.Quantity{return errCartStock}
+ if p.Expired(time.Now()) || stock.Quantity<in.Quantity{return errCartStock}
  return tx.Clauses(clause.OnConflict{Columns:[]clause.Column{{Name:"user_id"},{Name:"product_id"}},DoUpdates:clause.AssignmentColumns([]string{"quantity","updated_at"})}).Create(&models.CartItem{UserID:uid,ProductID:id,Quantity:in.Quantity}).Error
  })
  if errors.Is(err,errCartStock){c.JSON(409,gin.H{"error":"insufficient stock"});return}

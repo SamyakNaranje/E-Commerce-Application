@@ -20,8 +20,8 @@
           <p class="login-eyebrow">Welcome to</p>
           <h2>Beauty Hub</h2>
           <form id="login">
-            <label for="login-email">Email address</label>
-            <input id="login-email" name="email" type="email" autocomplete="username" required>
+            <label for="login-email">Email or mobile number</label>
+            <input id="login-email" name="email" type="text" autocomplete="username" required>
             <label for="login-password">Password</label>
             <input id="login-password" name="password" type="password" autocomplete="current-password" required>
             <button type="submit">Log in</button>
@@ -33,10 +33,24 @@
           <form id="register">
             <label for="register-name">Full name</label>
             <input id="register-name" name="name" autocomplete="name" required>
+            <p class="register-contact-note">Enter an email address or mobile number. You can add both.</p>
             <label for="register-email">Email address</label>
-            <input id="register-email" name="email" type="email" autocomplete="email" required>
+            <input id="register-email" name="email" type="email" autocomplete="email">
             <label for="register-password">Password</label>
             <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" required>
+            <label for="register-phone">Mobile number</label>
+            <input id="register-phone" name="phone" type="tel" autocomplete="tel-national" pattern="[6-9][0-9]{9}" maxlength="10">
+            <label for="register-type">Customer type</label>
+            <select id="register-type" name="customer_type"><option value="retail">Retail</option><option value="wholesale">Wholesale</option></select>
+            <label for="register-avatar">Demo profile picture</label>
+            <div class="signup-avatar">
+              <span id="register-avatar-preview" class="profile-avatar" aria-hidden="true">●</span>
+              <select id="register-avatar" name="profile_avatar">
+                <option value="">Default</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+              </select>
+            </div>
             <button type="submit">Create account</button>
           </form>
           <p class="login-switch">Already have an account? <button type="button" id="show-login">Log in</button></p>
@@ -45,6 +59,14 @@
       <img class="login-hero" src="/assets/shop-hero.jpg" alt="A burgundy handbag, rose makeup and gold hoops in warm sunlight">
     </div>
     <div id="app" hidden><nav id="nav"></nav><section id="panel"></section></div>
+    <dialog id="inventory-delete-dialog" class="inventory-delete-dialog" aria-labelledby="inventory-delete-title" aria-describedby="inventory-delete-description">
+      <h2 id="inventory-delete-title">Delete product?</h2>
+      <p id="inventory-delete-description"></p>
+      <form method="dialog">
+        <button type="submit" value="cancel" class="delete-cancel" autofocus>Cancel</button>
+        <button type="submit" value="delete" class="delete-confirm">Delete</button>
+      </form>
+    </dialog>
   </main>
 <script src="/assets/qrcode.js" defer></script>
 <script src="/assets/upi-payment.js" defer></script>

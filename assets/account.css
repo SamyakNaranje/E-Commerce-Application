@@ -31,3 +31,51 @@ body:has(#auth:not([hidden])) main{max-width:1360px;padding:clamp(18px,4vw,56px)
   .sign-in-panel{max-width:none}
   .login-hero{height:auto;max-height:300px;aspect-ratio:3/2}
 }
+
+#app.account-layout {
+  display: grid;
+  grid-template-columns: minmax(150px, 200px) minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 32px);
+  align-items: start;
+  margin-top: 24px;
+}
+#app .account-menu {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 10px;
+  margin: 0;
+  background: white;
+  border: 1px solid #e8d8dd;
+  border-radius: 12px;
+}
+#app .account-menu button {
+  min-height: 44px;
+  width: 100%;
+  text-align: start;
+  padding-inline: 12px;
+}
+#app .account-menu button[aria-current="true"] {
+  color: #65273c;
+  background: #f7e9ec;
+  border-color: #c78fa1;
+  font-weight: 650;
+  box-shadow: inset 3px 0 #923151;
+}
+#app .account-menu button:last-child { margin-top: 7px; }
+#app .account-menu a { padding: 10px 12px; }
+#app.account-layout #panel { min-width: 0; margin: 0; }
+@media (max-width: 580px) {
+  #app.account-layout { grid-template-columns: minmax(0, 1fr); }
+  #app .account-menu { flex-direction: row; flex-wrap: wrap; }
+  #app .account-menu button { width: auto; }
+  #app .account-menu button:last-child { margin-top: 0; }
+}
+
+.profile-avatar { display:inline-grid; place-items:center; flex:none; width:46px; height:46px; border-radius:50%; overflow:hidden; background:#f7e8ed; color:#85284b; font-weight:700; font-size:1.4rem; }
+.profile-avatar img { width:100%; height:100%; object-fit:cover; }
+.profile-avatar-large { width:76px; height:76px; font-size:2rem; }
+.signup-avatar { display:flex; align-items:center; gap:10px; }
+.signup-avatar select { min-height:44px; flex:1; min-width:0; }
+.profile-editor input[type="checkbox"] { justify-self:start; }

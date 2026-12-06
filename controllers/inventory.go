@@ -12,6 +12,8 @@ type Inventory struct { Service services.Inventory }
 func (h Inventory) List(c *gin.Context){
  q:=h.Service.DB.WithContext(c.Request.Context()).Model(&models.Inventory{}).
   Joins("JOIN products ON products.id = inventories.product_id")
+ if c.Query("active_only")=="true" {q=q.Where("products.active = ?",true)}
+ if c.Query("inactive_only")=="true" {q=q.Where("products.active = ?",false)}
  if search:=strings.TrimSpace(c.Query("search")); search!="" {
   if len([]rune(search))>200 {
    c.JSON(400,gin.H{"error":"Search must be at most 200 characters"})
@@ -26,6 +28,13 @@ func (h Inventory) List(c *gin.Context){
  case "":
  default:c.JSON(400,gin.H{"error":"invalid status"});return
  }
+ today:=shopToday()
+ switch c.Query("expiry") {
+ case "expired": q=q.Where("products.expiry_date <> ? AND products.expiry_date < ?","",today.Format(catalogDate))
+ case "soon": q=q.Where("products.expiry_date BETWEEN ? AND ?",today.Format(catalogDate),today.AddDate(0,0,30).Format(catalogDate))
+ case "":
+ default: c.JSON(400,gin.H{"error":"invalid expiry filter"});return
+ }
  page,e:=strconv.Atoi(c.DefaultQuery("page","1"))
  if e!=nil || page<1 || page>100000{c.JSON(400,gin.H{"error":"invalid page"});return}
  var total int64
@@ -33,7 +42,7 @@ func (h Inventory) List(c *gin.Context){
  rows:=[]models.Inventory{}
  if err:=q.Preload("Product.Category").Order("products.created_at DESC, products.id DESC").Limit(50).Offset((page-1)*50).Scopes(adminListPage(c)).Find(&rows).Error;err!=nil{catalogError(c,err);return}
  items:=[]gin.H{}
- for _,v:=range rows{items=append(items,gin.H{"product_id":v.ProductID,"name":v.Product.Name,"sku":v.Product.SKU,"category":v.Product.Category.Name,"price_paise":v.Product.PricePaise,"quantity":v.Quantity,"status":services.StockStatus(v.Quantity)})}
+ for _,v:=range rows{items=append(items,gin.H{"product_id":v.ProductID,"name":v.Product.Name,"active":v.Product.Active,"sku":v.Product.SKU,"description":v.Product.Description,"brand":v.Product.Brand,"barcode":v.Product.Barcode,"expiry_date":v.Product.ExpiryDate,"mrp_paise":v.Product.MRPPaise,"purchase_price_paise":v.Product.PurchasePricePaise,"wholesale_price_paise":v.Product.WholesalePricePaise,"wholesale_min_quantity":v.Product.WholesaleMinQuantity,"category_id":v.Product.CategoryID,"category":v.Product.Category.Name,"price_paise":v.Product.PricePaise,"quantity":v.Quantity,"status":services.StockStatus(v.Quantity)})}
  c.JSON(200,gin.H{"items":items,"total":total,"page":page})
 }
 func (h Inventory) Adjust(c *gin.Context){

@@ -11,9 +11,15 @@ type Base struct {
 type User struct {
  Base
  Name string `gorm:"not null" json:"name"`
- Email string `gorm:"size:254;uniqueIndex;not null" json:"email"`
+ Email *string `gorm:"size:254;uniqueIndex" json:"email"`
  Phone string `gorm:"size:10;not null;default:''" json:"phone"`
+ LoginPhone *string `gorm:"size:10;uniqueIndex" json:"-"`
+ ProfileAvatar string `gorm:"size:10;not null;default:''" json:"profile_avatar"`
+ ProfilePhoto string `gorm:"type:longtext" json:"-"`
  PasswordHash string `gorm:"not null" json:"-"`
+ SessionVersion int `gorm:"not null;default:0" json:"-"`
+ CustomerType string `gorm:"size:12;not null;default:retail" json:"customer_type"`
+ WholesaleApproved bool `gorm:"not null;default:false" json:"wholesale_approved"`
  Role string `gorm:"not null;default:customer;check:role IN ('admin','customer')" json:"role"`
  Active bool `gorm:"not null;default:true" json:"active"`
 }
@@ -28,6 +34,13 @@ type Product struct {
  Name string `gorm:"not null" json:"name"`
  Description string `json:"description"`
  SKU string `gorm:"size:80;uniqueIndex;not null" json:"sku"`
+ Brand string `gorm:"size:100;not null;default:''" json:"brand"`
+ Barcode string `gorm:"size:80;not null;default:''" json:"barcode"`
+ ExpiryDate string `gorm:"size:10;not null;default:''" json:"expiry_date"`
+ MRPPaise int64 `gorm:"not null;default:0" json:"mrp_paise"`
+ PurchasePricePaise int64 `gorm:"not null;default:0" json:"-"`
+ WholesalePricePaise int64 `gorm:"not null;default:0" json:"-"`
+ WholesaleMinQuantity int64 `gorm:"not null;default:0" json:"-"`
  PricePaise int64 `gorm:"not null;check:price_paise >= 0" json:"price_paise"`
  Active bool `gorm:"not null;default:true" json:"active"`
 }
@@ -93,6 +106,8 @@ type Order struct {
  User User `json:"-"`
  Status string `gorm:"not null;default:pending"`
  TotalPaise int64 `gorm:"check:total_paise >= 0"`
+ Fulfillment string `gorm:"size:12;not null;default:delivery"`
+ DeliveryDistanceMeters int
  DeliveryAddress string `gorm:"not null"`
  Items []OrderItem
 }
@@ -103,6 +118,7 @@ type OrderItem struct {
  Product Product
  ProductName string
  Quantity int64 `gorm:"check:quantity > 0"`
+ UnitCostPaise int64 `gorm:"not null;default:0" json:"-"`
  UnitPricePaise int64 `gorm:"check:unit_price_paise >= 0"`
 }
 type Payment struct {
@@ -144,6 +160,8 @@ type DeliveryArea struct {
  Base
  PostalCode string `gorm:"size:6;uniqueIndex;not null"`
  ChargePaise int64 `gorm:"check:charge_paise >= 0"`
+ MinOrderPaise int64 `gorm:"not null;default:0"`
+ FreeDeliveryAbovePaise int64 `gorm:"not null;default:0"`
  Active bool
 }
 type AuditLog struct {

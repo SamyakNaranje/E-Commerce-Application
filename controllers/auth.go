@@ -5,6 +5,7 @@ import (
  "log/slog"
  "os"
  "strconv"
+ "strings"
  "github.com/gin-gonic/gin"
  "github.com/SamyakNaranje/E-Commerce-Application/models"
  "github.com/SamyakNaranje/E-Commerce-Application/services"
@@ -12,12 +13,18 @@ import (
 type Auth struct { Service services.Auth }
 type credentials struct {
  Name string `json:"name"`
- Email string `json:"email" binding:"required"`
+ Email string `json:"email"`
  Password string `json:"password" binding:"required"`
+ ProfileAvatar string `json:"profile_avatar"`
+ Phone string `json:"phone"`
+ CustomerType string `json:"customer_type"`
 }
 func (a Auth) Register(c *gin.Context){
  var in credentials
- if c.ShouldBindJSON(&in)!=nil || a.Service.Register(in.Name,in.Email,in.Password)!=nil {c.JSON(400,gin.H{"error":"registration failed"});return}
+ if c.ShouldBindJSON(&in)!=nil {c.JSON(400,gin.H{"error":"Invalid registration details."});return}
+ if strings.TrimSpace(in.Email)=="" && strings.TrimSpace(in.Phone)=="" {c.JSON(400,gin.H{"error":"Enter an email address or mobile number."});return}
+ err:=a.Service.Register(in.Name,in.Email,in.Password,in.ProfileAvatar,in.Phone,in.CustomerType)
+ if err!=nil {c.JSON(400,gin.H{"error":"Registration failed. Check your details and password requirements."});return}
  c.JSON(201,gin.H{"message":"registered"})
 }
 func cookie(c *gin.Context,value string,age int){
@@ -26,7 +33,7 @@ func cookie(c *gin.Context,value string,age int){
 }
 func (a Auth) Login(c *gin.Context){
  var in credentials
- if c.ShouldBindJSON(&in)!=nil {c.JSON(400,gin.H{"error":"invalid request"});return}
+ if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Email)=="" {c.JSON(400,gin.H{"error":"Enter your email or mobile number."});return}
  slog.Info("Login requested","ip",c.ClientIP())
  token,age,err:=a.Service.Login(in.Email,in.Password)
  if err!=nil {slog.Warn("authentication failed","ip",c.ClientIP());c.JSON(401,gin.H{"error":"login failed"});return}
@@ -52,3 +59,16 @@ func (a Auth) Logout(c *gin.Context){
  c.JSON(200,gin.H{"message":"logged out"})
 }
 func (a Auth) Me(c *gin.Context){v,_:=c.Get("user");c.JSON(200,v)}
+
+func (a Auth) ChangePassword(c *gin.Context) {
+ var input struct {
+  Current string `json:"current_password" binding:"required,max=72"`
+  New string `json:"new_password" binding:"required,max=72"`
+ }
+ if c.ShouldBindJSON(&input)!=nil {c.JSON(400,gin.H{"error":"Enter both passwords."});return}
+ user:=c.MustGet("user").(models.User)
+ if err:=a.Service.ChangePassword(user.ID,input.Current,input.New);err!=nil {c.JSON(400,gin.H{"error":err.Error()});return}
+ cookie(c,"",-1)
+ slog.Info("Account password changed","user_id",user.ID,"role",user.Role)
+ c.Status(http.StatusNoContent)
+}

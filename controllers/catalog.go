@@ -6,8 +6,10 @@ import (
  "net/url"
  "strconv"
  "strings"
+ "time"
  "github.com/gin-gonic/gin"
  "gorm.io/gorm"
+ "gorm.io/gorm/clause"
  "github.com/SamyakNaranje/E-Commerce-Application/models"
 )
 type Catalog struct { DB *gorm.DB }
@@ -17,32 +19,45 @@ type productInput struct {
  Description string `json:"description" binding:"max=10000"`
  CategoryID uint64 `json:"category_id" binding:"required"`
  PricePaise int64 `json:"price_paise" binding:"gte=0,lte=1000000000"`
+ productMetadata
 }
 func (h Catalog) List(c *gin.Context){
  q:=h.DB.WithContext(c.Request.Context()).Model(&models.Product{}).Where("active = ?",true)
- if s:=strings.TrimSpace(c.Query("search"));s!="" {if len(s)>200 {c.JSON(400,gin.H{"error":"Search must be at most 200 characters"});return}; for _,word:=range strings.Fields(s){pattern:="%"+word+"%";q=q.Where("(name COLLATE utf8mb4_0900_as_ci LIKE ? OR description COLLATE utf8mb4_0900_as_ci LIKE ? OR sku COLLATE utf8mb4_0900_as_ci LIKE ?)",pattern,pattern,pattern)}}
+ if s:=strings.TrimSpace(c.Query("search"));s!="" {if len(s)>200 {c.JSON(400,gin.H{"error":"Search must be at most 200 characters"});return}; for _,word:=range strings.Fields(s){pattern:="%"+word+"%";q=q.Where("(name COLLATE utf8mb4_0900_as_ci LIKE ? OR description COLLATE utf8mb4_0900_as_ci LIKE ? OR sku COLLATE utf8mb4_0900_as_ci LIKE ? OR brand COLLATE utf8mb4_0900_as_ci LIKE ?)",pattern,pattern,pattern,pattern)}}
+ if brand:=strings.TrimSpace(c.Query("brand"));brand!="" {q=q.Where("brand = ?",brand)}
  if s:=c.Query("category_id");s!="" {id,e:=strconv.ParseUint(s,10,64);if e!=nil {c.JSON(400,gin.H{"error":"invalid category"});return};q=q.Where("category_id = ?",id)}
  for _,filter:=range []struct{key,condition string}{{"min_price","price_paise >= ?"},{"max_price","price_paise <= ?"}}{
  if raw:=c.Query(filter.key);raw!=""{v,e:=strconv.ParseInt(raw,10,64);if e!=nil||v<0||v>1000000000{c.JSON(400,gin.H{"error":"Invalid price filter (use paise)"});return};q=q.Where(filter.condition,v)}
  }
  if raw:=c.Query("in_stock");raw!=""{v,e:=strconv.ParseBool(raw);if e!=nil{c.JSON(400,gin.H{"error":"Invalid stock filter"});return};if v{q=q.Where("EXISTS (SELECT 1 FROM inventories WHERE inventories.product_id = products.id AND quantity > 0)")}}
  if raw:=c.Query("min_rating");raw!=""{v,e:=strconv.Atoi(raw);if e!=nil||v<1||v>5{c.JSON(400,gin.H{"error":"Rating must be between 1 and 5"});return};q=q.Where("(SELECT AVG(rating) FROM reviews WHERE reviews.product_id = products.id AND hidden = false) >= ?",v)}
- sort:=map[string]string{"price_asc":"price_paise ASC, id ASC","price_desc":"price_paise DESC, id ASC","name":"name ASC, id ASC","newest":"id DESC","rating":"(SELECT COALESCE(AVG(rating),0) FROM reviews WHERE reviews.product_id = products.id AND hidden = false) DESC, id DESC"}[c.Query("sort")]
+ sort:=map[string]string{"price_asc":"price_paise ASC, id ASC","price_desc":"price_paise DESC, id ASC","name":"name ASC, id ASC","newest":"id DESC","popularity":"(SELECT COALESCE(SUM(order_items.quantity),0) FROM order_items JOIN orders ON orders.id=order_items.order_id WHERE order_items.product_id=products.id AND orders.status='delivered') DESC, id DESC","rating":"(SELECT COALESCE(AVG(rating),0) FROM reviews WHERE reviews.product_id = products.id AND hidden = false) DESC, id DESC"}[c.Query("sort")]
  if sort=="" {sort="id DESC"}
  page,e:=strconv.Atoi(c.DefaultQuery("page","1"));if e!=nil || page<1 || page>100000 {c.JSON(400,gin.H{"error":"invalid page"});return}
+ pageSize,e:=strconv.Atoi(c.DefaultQuery("page_size","20"))
+ if e!=nil || pageSize<1 || pageSize>20 {
+  c.JSON(400,gin.H{"error":"page_size must be between 1 and 20"})
+  return
+ }
  var total int64
  if q.Count(&total).Error!=nil {c.JSON(500,gin.H{"error":"catalog unavailable"});return}
  items:=[]models.Product{}
- if q.Preload("Category").Order(sort).Limit(20).Offset((page-1)*20).Find(&items).Error!=nil {c.JSON(500,gin.H{"error":"catalog unavailable"});return}
+ if q.Preload("Category").Order(sort).Limit(pageSize).Offset((page-1)*pageSize).Find(&items).Error!=nil {c.JSON(500,gin.H{"error":"catalog unavailable"});return}
  ids:=make([]uint64,0,len(items))
  for _,p:=range items{ids=append(ids,p.ID)}
  images:=[]models.ProductImage{}
  if len(ids)>0{if err:=h.DB.Where("product_id IN ?",ids).Order("id ASC").Find(&images).Error;err!=nil{catalogError(c,err);return}}
+ quantities:=map[uint64]int64{}
+ if len(ids)>0{
+  var stocks []models.Inventory
+  if err:=h.DB.Where("product_id IN ?",ids).Find(&stocks).Error;err!=nil {catalogError(c,err);return}
+  for _,stock:=range stocks {quantities[stock.ProductID]=stock.Quantity}
+ }
  first:=map[uint64]string{}
  for _,im:=range images{if _,ok:=first[im.ProductID];!ok{first[im.ProductID]=im.URL}}
  result:=make([]gin.H,0,len(items))
- for _,p:=range items{result=append(result,gin.H{"id":p.ID,"name":p.Name,"description":p.Description,"sku":p.SKU,"category_id":p.CategoryID,"category":p.Category,"price_paise":p.PricePaise,"active":p.Active,"image":first[p.ID]})}
- c.JSON(200,gin.H{"items":result,"total":total,"page":page,"page_size":20})
+ for _,p:=range items{result=append(result,gin.H{"id":p.ID,"name":p.Name,"description":p.Description,"sku":p.SKU,"brand":p.Brand,"mrp_paise":p.MRPPaise,"expiry_date":p.ExpiryDate,"category_id":p.CategoryID,"category":p.Category,"price_paise":p.PricePaise,"active":p.Active,"available":quantities[p.ID]>0 && !p.Expired(time.Now()),"image":first[p.ID]})}
+ c.JSON(200,gin.H{"items":result,"total":total,"page":page,"page_size":pageSize})
 }
 func (h Catalog) Detail(c *gin.Context){
  var p models.Product
@@ -52,7 +67,7 @@ func (h Catalog) Detail(c *gin.Context){
  if h.DB.Where("product_id = ?",p.ID).Find(&images).Error!=nil {c.JSON(500,gin.H{"error":"catalog unavailable"});return}
  err:=h.DB.First(&stock,"product_id = ?",p.ID).Error
  if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound){catalogError(c,err);return}
- c.JSON(200,gin.H{"product":p,"images":images,"available":stock.Quantity>0})
+ c.JSON(200,gin.H{"product":p,"images":images,"available":stock.Quantity>0 && !p.Expired(time.Now()),"quantity":stock.Quantity})
 }
 func catalogError(c *gin.Context,err error){
  if errors.Is(err,gorm.ErrRecordNotFound){c.JSON(404,gin.H{"error":"not found"});return}
@@ -67,6 +82,7 @@ func (h Catalog) Create(c *gin.Context){
  if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Name)=="" || strings.TrimSpace(in.SKU)=="" {c.JSON(400,gin.H{"error":"invalid product"});return}
  photo,ok:=productPhoto(in.Image); if !ok {c.JSON(400,gin.H{"error":"Invalid product image"});return}
  p:=models.Product{Name:strings.TrimSpace(in.Name),SKU:strings.TrimSpace(in.SKU),Description:in.Description,CategoryID:in.CategoryID,PricePaise:in.PricePaise,Active:true}
+ if message:=in.productMetadata.apply(&p);message!="" {c.JSON(400,gin.H{"error":message});return}
  err:=h.DB.Transaction(func(tx *gorm.DB)error{
  var cat models.Category
  if e:=tx.First(&cat,in.CategoryID).Error;e!=nil{return e}
@@ -82,17 +98,50 @@ func (h Catalog) Create(c *gin.Context){
  slog.Info("Product added","admin_id",shoppingUser(c),"product_id",p.ID,"name",p.Name,"sku",p.SKU,"opening_stock",in.Quantity)
  c.JSON(201,p)
 }
-func (h Catalog) Update(c *gin.Context){
- var in productInput
- if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Name)=="" || strings.TrimSpace(in.SKU)=="" {c.JSON(400,gin.H{"error":"invalid product"});return}
- var cat models.Category
- if err:=h.DB.First(&cat,in.CategoryID).Error;err!=nil {catalogError(c,err);return}
- r:=h.DB.Model(&models.Product{}).Where("id = ?",c.Param("id")).Updates(map[string]interface{}{"name":strings.TrimSpace(in.Name),"sku":strings.TrimSpace(in.SKU),"description":in.Description,"category_id":in.CategoryID,"price_paise":in.PricePaise})
- if r.Error!=nil {catalogError(c,r.Error);return};if r.RowsAffected==0 {catalogError(c,gorm.ErrRecordNotFound);return};c.JSON(200,gin.H{"message":"updated"})
+func (h Catalog) Update(c *gin.Context) {
+ var in struct {
+  productInput
+  Image string `json:"image"`
+ }
+ if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Name)=="" || strings.TrimSpace(in.SKU)=="" {
+  c.JSON(400,gin.H{"error":"invalid product"})
+  return
+ }
+ photo,ok:=productPhoto(in.Image)
+ if !ok {c.JSON(400,gin.H{"error":"Invalid product image"});return}
+ err:=h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+  var cat models.Category
+  if err:=tx.First(&cat,in.CategoryID).Error;err!=nil {return err}
+  var product models.Product
+  if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).First(&product,c.Param("id")).Error;err!=nil {return err}
+  product.PricePaise=in.PricePaise
+  if message:=in.productMetadata.apply(&product);message!="" {return invalidProductMetadata(message)}
+  fields:=map[string]interface{}{"name":strings.TrimSpace(in.Name),"sku":strings.TrimSpace(in.SKU),"description":in.Description,"category_id":in.CategoryID,"price_paise":product.PricePaise,"brand":product.Brand,"barcode":product.Barcode,"expiry_date":product.ExpiryDate,"mrp_paise":product.MRPPaise,"purchase_price_paise":product.PurchasePricePaise,"wholesale_price_paise":product.WholesalePricePaise,"wholesale_min_quantity":product.WholesaleMinQuantity}
+  if err:=tx.Model(&product).Updates(fields).Error;err!=nil {return err}
+  if photo=="" {return nil}
+  var image models.ProductImage
+  err:=tx.Where("product_id = ?",product.ID).First(&image).Error
+  if errors.Is(err,gorm.ErrRecordNotFound) {
+   return tx.Create(&models.ProductImage{ProductID:product.ID,URL:photo}).Error
+  }
+  if err!=nil {return err}
+  return tx.Model(&image).Update("url",photo).Error
+ })
+ var metadataError invalidProductMetadata
+ if errors.As(err,&metadataError) {c.JSON(400,gin.H{"error":metadataError.Error()});return}
+ if err!=nil {catalogError(c,err);return}
+ slog.Info("Product updated","admin_id",shoppingUser(c),"product_id",c.Param("id"))
+ c.JSON(200,gin.H{"message":"updated"})
+}
+func (h Catalog) Activate(c *gin.Context) {
+ r:=h.DB.WithContext(c.Request.Context()).Model(&models.Product{}).Where("id = ?",c.Param("id")).Update("active",true)
+ if r.Error!=nil {catalogError(c,r.Error);return}
+ if r.RowsAffected==0 {catalogError(c,gorm.ErrRecordNotFound);return}
+ c.Status(204)
 }
 func (h Catalog) Disable(c *gin.Context){
  r:=h.DB.Model(&models.Product{}).Where("id = ?",c.Param("id")).Update("active",false)
- if r.Error!=nil {catalogError(c,r.Error);return};if r.RowsAffected==0 {catalogError(c,gorm.ErrRecordNotFound);return};c.Status(204)
+ if r.Error!=nil {catalogError(c,r.Error);return};if r.RowsAffected==0 {catalogError(c,gorm.ErrRecordNotFound);return};slog.Info("Product removed from storefront","admin_id",shoppingUser(c),"product_id",c.Param("id"));c.Status(204)
 }
 func (h Catalog) Categories(c *gin.Context){
  items:=[]models.Category{}
@@ -124,4 +173,25 @@ func(h Catalog) AddImage(c *gin.Context){
 func(h Catalog) DeleteImage(c *gin.Context){
  r:=h.DB.Where("id = ? AND product_id = ?",c.Param("image"),c.Param("id")).Delete(&models.ProductImage{})
  if r.Error!=nil{catalogError(c,r.Error);return};if r.RowsAffected==0{catalogError(c,gorm.ErrRecordNotFound);return};c.Status(204)
+}
+
+func (h Catalog) Brands(c *gin.Context) {
+ brands:=[]string{}
+ err:=h.DB.WithContext(c.Request.Context()).Model(&models.Product{}).Where("active = ? AND brand <> ''",true).
+  Distinct().Order("brand").Pluck("brand",&brands).Error
+ if err!=nil {catalogError(c,err);return}
+ c.JSON(200,brands)
+}
+
+func (h Catalog) WholesaleOffer(c *gin.Context) {
+ user:=c.MustGet("user").(models.User)
+ var product models.Product
+ if err:=h.DB.WithContext(c.Request.Context()).Where("id = ? AND active = ?",c.Param("id"),true).First(&product).Error;err!=nil {
+  catalogError(c,err)
+  return
+ }
+ if !user.WholesaleApproved || user.CustomerType!="wholesale" || product.WholesalePricePaise<=0 || product.WholesaleMinQuantity<=0 || product.Expired(time.Now()) {
+  c.JSON(200,gin.H{"eligible":false});return
+ }
+ c.JSON(200,gin.H{"eligible":true,"price_paise":product.WholesalePricePaise,"min_quantity":product.WholesaleMinQuantity})
 }

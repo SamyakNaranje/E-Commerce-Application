@@ -1,4 +1,4 @@
-param([int]$Port = 8080)
+param([int]$Port = 8080, [string]$BindAddress = '127.0.0.1')
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 $server = $null
@@ -25,11 +25,11 @@ function Publish-Revision {
 }
 try {
     if ($Port -lt 1 -or $Port -gt 65535) { throw 'Invalid port' }
-    $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $Port)
+    $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse($BindAddress), $Port)
     try { $probe.Start() } finally { $probe.Stop() }
     [void][IO.Directory]::CreateDirectory($buildDir)
     $env:SHOP_DEV_STAMP = $stamp
-    $env:BIND_ADDRESS = '127.0.0.1'
+    $env:BIND_ADDRESS = $BindAddress
     $env:PORT = "$Port"
     $lastGo = $null
     $lastWeb = $null
@@ -48,7 +48,7 @@ try {
                 $binary = $next
                 Publish-Revision
                 $server = Start-Process -FilePath $binary -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
-                Write-Host "Serving http://127.0.0.1:$Port/ with live reload"
+                Write-Host "Serving $([UriBuilder]::new('http', $BindAddress, $Port).Uri.AbsoluteUri) with live reload"
             } else { Write-Warning 'Build failed. Save a Go file to retry.' }
         } elseif ($web -ne $lastWeb -and $server) {
             Publish-Revision

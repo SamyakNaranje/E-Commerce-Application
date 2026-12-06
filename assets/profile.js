@@ -1,9 +1,50 @@
 'use strict';
 
+const avatarSymbols={male:'👨',female:'👩'};
+const profileImagePrefix='data:image/jpeg;base64,';
+
+function showProfileAvatar(target, avatar, photo, name) {
+  target.replaceChildren();
+  if (photo?.startsWith(profileImagePrefix)) {
+    const image=el('img','',target);
+    image.src=photo;
+    image.alt=name+' profile photo';
+  } else {
+    target.textContent=avatarSymbols[avatar] || name.trim().charAt(0).toUpperCase() || '●';
+  }
+}
+
+const signupAvatar=document.getElementById('register-avatar');
+signupAvatar.addEventListener('change',()=>{
+  showProfileAvatar(document.getElementById('register-avatar-preview'),signupAvatar.value,'','');
+});
+
+async function prepareProfilePhoto(file) {
+  let bitmap;
+  try { bitmap=await createImageBitmap(file); }
+  catch { throw Error('Choose a valid JPEG, PNG or WebP image.'); }
+  try {
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,480/Math.max(bitmap.width,bitmap.height));
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const context=canvas.getContext('2d');
+    context.fillStyle='white';
+    context.fillRect(0,0,canvas.width,canvas.height);
+    context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    for (const quality of [0.82,0.7,0.55,0.4,0.25]) {
+      const photo=canvas.toDataURL('image/jpeg',quality);
+      if (photo.startsWith(profileImagePrefix) && (photo.length-profileImagePrefix.length)*0.75<280000) return photo;
+    }
+    throw Error('This photo could not be compressed under 300 KB. Choose another image.');
+  } finally { bitmap.close(); }
+}
+
+
 function orderSummary(order, parent) {
   const row = el('article', '', parent);
   el('strong', 'Order #'+order.id+' · '+money(order.TotalPaise), row);
-  el('p', new Date(order.created_at).toLocaleDateString('en-IN')+' · '+order.Status.replaceAll('_',' '), row);
+  el('p', new Date(order.created_at).toLocaleDateString('en-IN')+' · '+(order.Fulfillment==='pickup' && order.Status==='packed'?'Ready for pickup':order.Fulfillment==='pickup' && order.Status==='delivered'?'Collected':order.Status.replaceAll('_',' '))+' · '+(order.Fulfillment==='pickup'?'Shop pickup':'Home delivery'), row);
   if (order.Items?.length) {
     const list=el('ul','',row);
     for (const item of order.Items) el('li',item.ProductName+' × '+item.Quantity,list);
@@ -11,7 +52,7 @@ function orderSummary(order, parent) {
   return row;
 }
 
-function editProfile(card) {
+function editProfile(card, currentPhoto) {
   if(card.querySelector('form')) return;
   const editor=el('form','',card);
   editor.className='profile-editor';
@@ -19,6 +60,21 @@ function editProfile(card) {
   Object.assign(name,{required:true,maxLength:120,autocomplete:'name',value:user.name});
   const phone=el('input','',el('label','Mobile number',editor));
   Object.assign(phone,{type:'tel',pattern:'[6-9][0-9]{9}',autocomplete:'tel-national',placeholder:'10-digit mobile number',value:user.phone||''});
+  const avatar=el('select','',el('label','Demo profile picture',editor));
+  for(const [value,label] of [['','Default'],['male','Male'],['female','Female']]) {
+    el('option',label,avatar).value=value;
+  }
+  avatar.value=user.profile_avatar||'';
+  const file=el('input','',el('label','Upload profile photo',editor));
+  file.type='file';
+  file.accept='image/jpeg,image/png,image/webp';
+  el('small','Your photo will be compressed to under 300 KB.',editor);
+  const remove=el('input','',el('label','Use demo picture instead of uploaded photo',editor));
+  remove.type='checkbox';
+  remove.closest('label').hidden=!currentPhoto;
+  const customerType=el('select','',el('label','Customer type',editor));
+  for(const [value,label] of [['retail','Retail'],['wholesale','Wholesale']])el('option',label,customerType).value=value;
+  customerType.value=user.customer_type||'retail';
   const save=el('button','Save profile',editor);
   save.type='submit';
   btn('Cancel',()=>editor.remove(),editor);
@@ -28,7 +84,10 @@ function editProfile(card) {
     save.disabled=true;
     run(async()=>{
       try {
-        user=await api('/auth/profile','PUT',{name:name.value.trim(),phone:phone.value.trim()});
+        const details={name:name.value.trim(),phone:phone.value.trim(),profile_avatar:avatar.value,customer_type:customerType.value};
+        if(file.files[0]) details.photo=await prepareProfilePhoto(file.files[0]);
+        else if(remove.checked) details.photo='';
+        user=await api('/auth/profile','PUT',details);
         $('message').textContent='Your profile was updated.';
         if(editor.isConnected)await profile();
       } finally {save.disabled=false;}
@@ -54,8 +113,18 @@ async function profile() {
   const view=el('div','');
   view.className='profile-grid';
   const info=profileCard('Personal information',view);
-  displayDetails({name:user.name,email:user.email,'mobile number':user.phone||'Not added'},info);
-  btn('Edit profile',()=>editProfile(info),info);
+  const avatar=el('span','',info);
+  avatar.className='profile-avatar profile-avatar-large';
+  showProfileAvatar(avatar,user.profile_avatar,'',user.name);
+  displayDetails({name:user.name,email:user.email||'Not added','mobile number':user.phone||'Not added','customer type':user.customer_type==='wholesale'?(user.wholesale_approved?'Wholesale · Approved':'Wholesale · Awaiting approval'):'Retail'},info);
+  let currentPhoto='';
+  btn('Edit profile',()=>editProfile(info,currentPhoto),info);
+  const loadPhoto=api('/auth/profile').then(data=>{
+    currentPhoto=data.photo;
+    if(info.isConnected)showProfileAvatar(avatar,user.profile_avatar,currentPhoto,user.name);
+  }).catch(()=>{
+    if(info.isConnected)el('small','Could not load your profile photo.',info);
+  });
 
   const sections=[
     ['Saved addresses','/addresses','Manage addresses',addresses,'No saved addresses.',(a,c)=>profileRow(c,a.Recipient,[a.Line,a.City,a.PostalCode,a.Phone].filter(Boolean).join(', '))],
@@ -63,7 +132,7 @@ async function profile() {
     ['My Wishlist','/wishlist','View all saved products',wishlist,'Your wishlist is empty.',(a,c)=>profileRow(c,a.Product.name,money(a.Product.price_paise))],
     ['Current cart','/cart','Open cart',cart,'Your cart is empty.',(a,c)=>profileRow(c,a.product.name,'Quantity '+a.quantity+' · '+money(a.subtotal_paise)+(a.available?'':' · Unavailable'))]
   ];
-  await Promise.all(sections.map(async ([title,path,action,open,empty,render])=>{
+  await Promise.all([loadPhoto,...sections.map(async ([title,path,action,open,empty,render])=>{
     const card=profileCard(title,view);
     const content=el('div','',card);
     content.className='profile-items';
@@ -80,5 +149,30 @@ async function profile() {
     } catch {
       status.textContent='Could not load '+title.toLowerCase()+'.';
     }
-  }));
+  })]);
+}
+
+function changePassword() {
+  clear('Change password');
+  const editor=el('form','');
+  editor.className='profile-editor';
+  const current=el('input','',el('label','Current password',editor));
+  Object.assign(current,{type:'password',autocomplete:'current-password',required:true,maxLength:72});
+  const next=el('input','',el('label','New password',editor));
+  Object.assign(next,{type:'password',autocomplete:'new-password',required:true,minLength:12,maxLength:72});
+  el('small','Use at least 12 characters with upper and lower case letters, a number and a symbol.',editor);
+  const submit=el('button','Change password',editor);
+  submit.type='submit';
+  editor.onsubmit=event=>{
+    event.preventDefault();
+    if(submit.disabled)return;
+    submit.disabled=true;
+    run(async()=>{
+      try {
+        await sessionTracker.clear();
+        await api('/auth/password','PUT',{current_password:current.value,new_password:next.value});
+        location.replace('/login?reason=password-changed');
+      } finally {submit.disabled=false;}
+    });
+  };
 }
