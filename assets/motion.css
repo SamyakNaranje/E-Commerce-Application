@@ -63,3 +63,35 @@
 
   .toast.is-visible { translate: none; }
 }
+
+
+.upi-complete {
+  margin-block: 1rem;
+  padding: 1.25rem;
+  border: 1px solid #9ed4b2;
+  border-radius: 1rem;
+  background: #edf8f1;
+  color: #145438;
+  text-align: center;
+  animation: upi-confirmation-in 280ms ease-out both;
+}
+.upi-complete-mark {
+  display: grid;
+  place-items: center;
+  width: 2.8rem;
+  height: 2.8rem;
+  margin: 0 auto .35rem;
+  border-radius: 50%;
+  background: #176941;
+  color: white;
+  font-size: 1.4rem;
+}
+.upi-complete h3 { margin: .4rem 0; }
+.upi-waiting { color: #785300; }
+@keyframes upi-confirmation-in {
+  from { opacity: 0; transform: translateY(.45rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .upi-complete { animation: none; }
+}

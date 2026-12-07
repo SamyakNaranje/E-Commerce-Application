@@ -29,7 +29,7 @@ func (h Catalog) List(c *gin.Context){
  for _,filter:=range []struct{key,condition string}{{"min_price","price_paise >= ?"},{"max_price","price_paise <= ?"}}{
  if raw:=c.Query(filter.key);raw!=""{v,e:=strconv.ParseInt(raw,10,64);if e!=nil||v<0||v>1000000000{c.JSON(400,gin.H{"error":"Invalid price filter (use paise)"});return};q=q.Where(filter.condition,v)}
  }
- if raw:=c.Query("in_stock");raw!=""{v,e:=strconv.ParseBool(raw);if e!=nil{c.JSON(400,gin.H{"error":"Invalid stock filter"});return};if v{q=q.Where("EXISTS (SELECT 1 FROM inventories WHERE inventories.product_id = products.id AND quantity > 0)")}}
+ if raw:=c.Query("in_stock");raw!=""{v,e:=strconv.ParseBool(raw);if e!=nil{c.JSON(400,gin.H{"error":"Invalid stock filter"});return};if v{q=q.Where("EXISTS (SELECT 1 FROM inventories WHERE inventories.product_id = products.id AND quantity > 0)").Where("(expiry_date = ? OR expiry_date >= ?)","",models.ShopDate(time.Now()))}}
  if raw:=c.Query("min_rating");raw!=""{v,e:=strconv.Atoi(raw);if e!=nil||v<1||v>5{c.JSON(400,gin.H{"error":"Rating must be between 1 and 5"});return};q=q.Where("(SELECT AVG(rating) FROM reviews WHERE reviews.product_id = products.id AND hidden = false) >= ?",v)}
  sort:=map[string]string{"price_asc":"price_paise ASC, id ASC","price_desc":"price_paise DESC, id ASC","name":"name ASC, id ASC","newest":"id DESC","popularity":"(SELECT COALESCE(SUM(order_items.quantity),0) FROM order_items JOIN orders ON orders.id=order_items.order_id WHERE order_items.product_id=products.id AND orders.status='delivered') DESC, id DESC","rating":"(SELECT COALESCE(AVG(rating),0) FROM reviews WHERE reviews.product_id = products.id AND hidden = false) DESC, id DESC"}[c.Query("sort")]
  if sort=="" {sort="id DESC"}
@@ -143,6 +143,29 @@ func (h Catalog) Disable(c *gin.Context){
  r:=h.DB.Model(&models.Product{}).Where("id = ?",c.Param("id")).Update("active",false)
  if r.Error!=nil {catalogError(c,r.Error);return};if r.RowsAffected==0 {catalogError(c,gorm.ErrRecordNotFound);return};slog.Info("Product removed from storefront","admin_id",shoppingUser(c),"product_id",c.Param("id"));c.Status(204)
 }
+func(h Catalog) CategoryPreviews(c *gin.Context) {
+ previews:=[]struct{
+  CategoryID uint64 `json:"category_id"`
+  Name string `json:"name"`
+  SKU string `json:"sku"`
+  Image string `json:"image"`
+ }{}
+ err:=h.DB.WithContext(c.Request.Context()).Raw(`
+  WITH ranked AS (
+   SELECT p.id, p.category_id, p.name, p.sku,
+    ROW_NUMBER() OVER (PARTITION BY p.category_id ORDER BY p.id DESC) AS row_num
+   FROM products p
+   JOIN inventories i ON i.product_id = p.id AND i.quantity > 0
+   WHERE p.active = TRUE AND (p.expiry_date = '' OR p.expiry_date >= ?)
+  )
+  SELECT ranked.category_id, ranked.name, ranked.sku,
+   COALESCE((SELECT pi.url FROM product_images pi WHERE pi.product_id = ranked.id ORDER BY pi.id LIMIT 1),'') AS image
+  FROM ranked WHERE ranked.row_num = 1
+ `,models.ShopDate(time.Now())).Scan(&previews).Error
+ if err!=nil{catalogError(c,err);return}
+ c.JSON(200,previews)
+}
+
 func (h Catalog) Categories(c *gin.Context){
  items:=[]models.Category{}
  if err:=h.DB.Order("name ASC").Find(&items).Error;err!=nil {catalogError(c,err);return};c.JSON(200,items)

@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id), money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(n/100);
 const grid=document.querySelector('.products'), bag=$('bag-dialog'), checkout=$('checkout');
 let items=[], cart=[], current, key, deliverySelection, placed=false;
-let detailRequest=0, checkoutStage='delivery', checkoutDeliveryCharge=null, appliedCoupon=null;
+let detailRequest=0, checkoutStage='delivery', checkoutDeliveryCharge=null, appliedCoupon=null, upiAvailable=false;
 const guestKey = 'beauty-hub-guest-cart';
 let guest = JSON.parse(sessionStorage.getItem(guestKey) || '[]');
 let shopper;
@@ -69,7 +69,7 @@ async function mergeGuest() {
 }
 function node(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
 function button(text,fn,parent){const b=node('button',text,parent);b.type='button';b.className='button';b.onclick=()=>run(fn);return b}
-async function api(path,method='GET',body){const r=await fetch('/api'+path,{method,credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});sessionTracker.observe(r);if(r.status===401){location.assign('/login?next=checkout');throw Error('Sign in required')}if(r.status===204)return;const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}
+async function api(path,method='GET',body){const r=await fetch('/api'+path,{method,credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});sessionTracker.observe(r);if(r.status===401){location.assign('/login?next=checkout');throw Error('Sign in required')}if(r.status===204)return;const d=await r.json();if(!r.ok){const error=new Error(d.error||'Request failed');error.code=d.code;throw error}return d}
 const toast=$('shop-status');
 const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 let toastTimeout, toastCleanup;
@@ -266,7 +266,8 @@ function schedule(){clearTimeout(timer);sequence++;suggestions.replaceChildren()
 filters.onsubmit=e=>{e.preventDefault();clearTimeout(timer);refresh(1)};
 filters.onchange=schedule;
 button('Reset filters',()=>{filters.reset();search.value='';clearTimeout(timer);refresh(1)},filters);
-function categoryCards(categories) {
+function categoryCards(categories,previews) {
+  const byCategory=new Map(previews.map(row=>[row.category_id,row]));
   if(!categories.length) return;
   $('collections').hidden=false;
   const rail=$('category-cards');
@@ -286,21 +287,21 @@ function categoryCards(categories) {
     tile.setAttribute('aria-pressed','false');
     const preview=node('div','',tile);
     preview.setAttribute('aria-hidden','true');
-    photo(preview,{});
+    photo(preview,byCategory.get(cat.id)||{});
     node('span',cat.name,tile);
-    const query=new URLSearchParams({category_id:String(cat.id),page_size:'1',in_stock:'true'});
-    api('/products?'+query).then(result=>{
-      const product=result.items[0];
-      if(!product) return;
-      preview.replaceChildren();
-      photo(preview,product);
-    }).catch(()=>{});
   }
 }
 async function load(){
   const session = await fetch('/api/auth/me', {credentials:'same-origin'});
   sessionTracker.observe(session);
-  if (session.ok) shopper = await session.json();
+  if (session.ok) {
+    const account=await session.json();
+    if(account.role==='delivery_executive'){
+      location.replace('/delivery-executive');
+      return;
+    }
+    shopper=account;
+  }
   else if (session.status !== 401) throw Error('Unable to load your account');
   if (shopper) {
     try {
@@ -320,9 +321,9 @@ async function load(){
       showToast(error.message,4500);
     }
   }
-  const [categories,brands]=await Promise.all([api('/categories'),api('/brands')]);
+  const [categories,brands,previews]=await Promise.all([api('/categories'),api('/brands'),api('/category-previews').catch(()=>[])]);
   for(const cat of categories)option(category,cat.id,cat.name);
-  categoryCards(categories);
+  categoryCards(categories,previews);
   for(const name of brands)option(brand,name,name);await refresh();
   const query = new URLSearchParams(location.search);
   const sharedProduct = query.get('product');
@@ -367,7 +368,7 @@ function renderCart() {
     less.setAttribute('aria-label','Decrease quantity of '+product.name);
     less.dataset.cartAction=product.id+'-less';
     node('span',quantity,controls);
-    const more=button('+',()=>change(product.id,quantity+1),controls);
+    const more=button('+',()=>add(product.id,product),controls);
     more.setAttribute('aria-label','Increase quantity of '+product.name);
     more.dataset.cartAction=product.id+'-more';
     more.disabled=!item.available || quantity>=1000;
@@ -385,8 +386,12 @@ async function change(id,q,product){
   }
   await api('/cart/'+id,q?'PUT':'DELETE',q?{quantity:q}:undefined);await sync()}
 async function add(id, product, quantity=1) {
+  if(shopper && !guest.length) {
+    await api('/cart/'+id+'/increment','POST',{quantity});
+    await sync();
+    return;
+  }
   await change(id,(cart.find(row=>row.product.id===id)?.quantity||0)+quantity,product);
-
 }
 async function details(id) {
   const request=++detailRequest;
@@ -613,7 +618,8 @@ async function startCheckout() {
   if (guest.length) { try { await mergeGuest(); } finally { await sync(); } }
   if (!cart.length) return;
   if (cart.some(row=>!row.available)) throw Error('Remove unavailable items before checking out.');
-  await loadCheckoutAddresses();
+  const [,options]=await Promise.all([loadCheckoutAddresses(),api('/checkout/options')]);
+  upiAvailable=options.upi_available;
   if(!checkoutPhone.value.trim()) checkoutPhone.value=shopper.phone||'';
   checkoutStep('delivery');
   if(!bag.open) bag.showModal();
@@ -647,8 +653,9 @@ function updateCheckoutTotals() {
   const total=checkoutDeliveryCharge===null ? null : subtotal-discount+checkoutDeliveryCharge;
   $('checkout-total').textContent=total===null?'Calculated at checkout':money(total);
   const upi=checkout.querySelector('[name=paymentMethod][value=upi]');
-  upi.disabled=total===0;
-  if(total===0) checkout.elements.paymentMethod.value='cash';
+  upi.disabled=!upiAvailable || total===0;
+  $('upi-unavailable').hidden=upiAvailable || total===0;
+  if(upi.disabled) checkout.elements.paymentMethod.value='cash';
   $('cash-label').textContent=total===0?'No payment due':selectedFulfillment()==='pickup'?'Cash at pickup':'Cash on delivery';
 }
 
@@ -690,9 +697,10 @@ function quotePath(address, coordinates) {
 
 function deliveryCoordinates() {
   const {latitude,longitude}=checkout.elements;
-  return latitude.value!=='' && longitude.value!==''
-    ? {latitude:Number(latitude.value),longitude:Number(longitude.value)}
-    : {};
+  if(latitude.value==='' && longitude.value==='') return {};
+  if(latitude.value==='' || longitude.value==='' || !latitude.checkValidity() || !longitude.checkValidity())
+    throw Error('Enter both valid coordinates or leave both blank.');
+  return {latitude:Number(latitude.value),longitude:Number(longitude.value)};
 }
 
 async function updateFulfillment() {
@@ -846,21 +854,9 @@ checkoutPhone.addEventListener('input',()=>checkoutPhone.setCustomValidity(''));
 async function showOrderPayment(order) {
   const box=node('div','',$('confirmation'));
   box.id='live-payment';
-  try {
-    const payment=await api('/orders/'+order.id+'/payment');
-    if(!payment.upi_uri) return;
-    renderUpiPayment(box,payment);
-    const reference=node('input','',box);
-    reference.placeholder='Transaction reference';
-    reference.setAttribute('aria-label','UPI transaction reference');
-    button('Submit reference',async()=>{
-      await api('/orders/'+order.id+'/payment/reference','POST',{reference:reference.value});
-      box.replaceChildren();
-      node('p','Payment awaiting verification',box);
-    },box);
-  } catch {
-    box.textContent='Your order is saved. Open My Orders to load your payment QR again.';
-  }
+  $('order-message').after(box);
+  const path='/orders/'+order.id+'/payment';
+  await showUPIPaymentStatus(box,()=>api(path),reference=>api(path+'/reference','POST',{reference}));
 }
 
 checkout.onsubmit=async event=>{
@@ -901,6 +897,14 @@ checkout.onsubmit=async event=>{
     if(method==='upi')await showOrderPayment(order);
     await sync();
   } catch (failure) {
+    if(failure.code==='upi_unavailable') {upiAvailable=false;updateCheckoutTotals();}
+    if(failure.code==='coupon_unavailable') {
+      appliedCoupon=null;
+      updateCheckoutTotals();
+      $('coupon-result').textContent=failure.message;
+      couponInput.focus();
+      return;
+    }
     if (!placed) error.textContent=failure.message;
   } finally {
     submit.disabled=false;
@@ -918,4 +922,17 @@ bag.addEventListener('close',()=>{
 });
 const account=node('a','My account',document.querySelector('nav')||document.querySelector('header'));account.href='/account';
 await run(load);
+if(shopper?.role==='customer') {
+  const updates=node('a','Notifications',account.parentElement);
+  updates.href='/account?view=notifications';
+  const updateCount=async()=>{
+    if(document.hidden) return;
+    try {
+      const result=await api('/notifications');
+      updates.textContent=result.unread?'Notifications ('+result.unread+')':'Notifications';
+    } catch { /* keep the notifications link available */ }
+  };
+  updateCount();
+  setInterval(updateCount,60000);
+}
 })();

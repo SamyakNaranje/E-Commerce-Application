@@ -2,6 +2,7 @@ package routes
 
 import (
  "net/http"
+ "strings"
  "github.com/SamyakNaranje/E-Commerce-Application/controllers"
  "github.com/SamyakNaranje/E-Commerce-Application/services"
  "github.com/SamyakNaranje/E-Commerce-Application/middleware"
@@ -13,12 +14,15 @@ import (
 
 func Register(r *gin.Engine, db *gorm.DB) {
  r.Use(middleware.Security(),middleware.Audit())
- apiLimit:=middleware.RateLimit(180)
- r.Use(func(c *gin.Context){if len(c.Request.URL.Path)>=5 && c.Request.URL.Path[:5]=="/api/"{apiLimit(c);return};c.Next()})
- globalLimit:=middleware.RateLimit(180)
+ publicReads:=middleware.RateLimit(240)
+ apiWrites:=middleware.RateLimit(180)
+ activityLimit:=middleware.RateLimit(120)
  r.Use(func(c *gin.Context){
-  if c.Request.URL.Path=="/__dev/version" {c.Next();return}
-  globalLimit(c)
+  path:=c.Request.URL.Path
+  if path=="/api/auth/activity" {activityLimit(c);return}
+  if !strings.HasPrefix(path,"/api/") {c.Next();return}
+  if c.Request.Method==http.MethodGet || c.Request.Method==http.MethodHead {publicReads(c);return}
+  apiWrites(c)
  })
  limit:=middleware.AuthLimit()
  db=db.Session(&gorm.Session{})
@@ -27,6 +31,9 @@ func Register(r *gin.Engine, db *gorm.DB) {
  r.POST("/api/auth/register",limit,h.Register)
  r.POST("/api/auth/login",limit,h.Login)
  r.POST("/api/auth/logout",h.Logout)
+ resetLimit:=middleware.RateLimit(5)
+ r.POST("/api/auth/password/request",resetLimit,h.RequestReset)
+ r.POST("/api/auth/password/reset",resetLimit,h.ConfirmReset)
  r.GET("/api/auth/me",middleware.Authenticate(a),h.Me)
  r.GET("/api/auth/profile",middleware.Authenticate(a),h.Profile)
  r.PUT("/api/auth/profile",middleware.Authenticate(a),h.UpdateProfile)
@@ -34,10 +41,11 @@ func Register(r *gin.Engine, db *gorm.DB) {
  r.PUT("/api/auth/password",limit,middleware.Authenticate(a),h.ChangePassword)
  r.GET("/api/admin/me",middleware.Authenticate(a),middleware.Admin,h.Me)
  catalog:=controllers.Catalog{DB:db}
- customer:=r.Group("/api",middleware.Authenticate(a))
+ customer:=r.Group("/api",middleware.Authenticate(a),middleware.ShoppingAccount)
  shopping:=controllers.Shopping{DB:db}
  customer.GET("/cart",shopping.Cart)
  customer.PUT("/cart/:id",shopping.SetCart)
+ customer.POST("/cart/:id/increment",shopping.AddCart)
  customer.DELETE("/cart/:id",shopping.RemoveCart)
  customer.GET("/wishlist",shopping.Wishlist)
  customer.PUT("/wishlist/:id",shopping.AddWishlist)
@@ -45,8 +53,10 @@ func Register(r *gin.Engine, db *gorm.DB) {
  r.GET("/api/products",catalog.List)
  r.GET("/api/products/:id",catalog.Detail)
  r.GET("/api/categories",catalog.Categories)
+ r.GET("/api/category-previews",catalog.CategoryPreviews)
  admin:=r.Group("/api/admin",middleware.Authenticate(a),middleware.Admin)
  inventory:=controllers.Inventory{Service:services.Inventory{DB:db}}
+ admin.POST("/administrators",h.CreateAdministrator)
  admin.GET("/inventory",inventory.List)
  admin.POST("/inventory/:id/adjust",inventory.Adjust)
  admin.GET("/inventory/:id/history",inventory.History)
@@ -54,15 +64,24 @@ func Register(r *gin.Engine, db *gorm.DB) {
  payments:=controllers.Payments{DB:db}
  customer.GET("/orders/:id/payment",payments.Details)
  customer.POST("/orders/:id/payment/reference",payments.Reference)
+ r.POST("/api/payment-events/upi",payments.UPIEvent)
  admin.GET("/payments",payments.List)
  admin.POST("/orders/:id/payment/verify",payments.Verify)
  orders:=controllers.Orders{DB:db}
  customer.GET("/orders",orders.List)
  customer.GET("/orders/:id",orders.Detail)
+ customer.GET("/orders/:id/invoice",orders.Invoice)
  customer.POST("/orders/:id/cancel",orders.Cancel)
  admin.GET("/orders",orders.AdminList)
  admin.GET("/orders/:id",orders.AdminDetail)
  admin.PUT("/orders/:id/status",orders.AdminStatus)
+ admin.GET("/delivery-executives",orders.DeliveryExecutives)
+ admin.POST("/delivery-executives",orders.CreateDeliveryExecutive)
+ admin.PUT("/orders/:id/delivery-executive",orders.AssignDeliveryExecutive)
+ admin.PUT("/orders/:id/cash-payment",orders.AdminCashPayment)
+ executive:=r.Group("/api/delivery-executive",middleware.Authenticate(a),middleware.DeliveryExecutive)
+ executive.GET("/orders",orders.ExecutiveOrders)
+ executive.PUT("/orders/:id/cash-payment",orders.ExecutiveCashPayment)
  delivery:=controllers.Delivery{DB:db}
  customer.GET("/orders/:id/shipment",delivery.Shipment)
  admin.PUT("/orders/:id/shipment",delivery.SaveShipment)
@@ -93,13 +112,18 @@ func Register(r *gin.Engine, db *gorm.DB) {
  admin.GET("/reports/sales",dashboard.Sales)
  admin.GET("/reports/margins",dashboard.Margins)
  admin.GET("/reports/sales.csv",dashboard.CSV)
+ admin.GET("/reports/orders.csv",orders.CSV)
  admin.GET("/reports/best-sellers",dashboard.BestSellers)
  admin.GET("/customers",dashboard.Customers)
  admin.PUT("/customers/:id",dashboard.UpdateCustomer)
  r.GET("/api/brands",catalog.Brands)
  customer.GET("/products/:id/wholesale",catalog.WholesaleOffer)
  admin.GET("/customers/:id/photo",dashboard.CustomerPhoto)
+ customer.GET("/checkout/options",checkout.Options)
  customer.POST("/checkout",checkout.Place)
+ notifications:=controllers.Notifications{DB:db}
+ customer.GET("/notifications",notifications.List)
+ customer.POST("/notifications/read",notifications.Read)
  customer.POST("/checkout/coupon",checkout.CouponPreview)
  admin.POST("/coupons",checkout.CreateCoupon)
  admin.GET("/coupons",checkout.Coupons)

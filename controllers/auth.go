@@ -8,6 +8,7 @@ import (
  "strconv"
  "strings"
  "github.com/gin-gonic/gin"
+ driver "github.com/go-sql-driver/mysql"
  "github.com/SamyakNaranje/E-Commerce-Application/models"
  "github.com/SamyakNaranje/E-Commerce-Application/services"
 )
@@ -25,16 +26,35 @@ func (a Auth) Register(c *gin.Context){
  if c.ShouldBindJSON(&in)!=nil {c.JSON(400,gin.H{"error":"Invalid registration details."});return}
  if strings.TrimSpace(in.Email)=="" && strings.TrimSpace(in.Phone)=="" {c.JSON(400,gin.H{"error":"Enter an email address or mobile number."});return}
  err:=a.Service.Register(in.Name,in.Email,in.Password,in.ProfileAvatar,in.Phone,in.CustomerType)
- if err!=nil {c.JSON(400,gin.H{"error":"Registration failed. Check your details and password requirements."});return}
+ if errors.Is(err,services.ErrPasswordDigits){c.JSON(400,gin.H{"error":err.Error()});return}
+ if err!=nil {c.JSON(400,gin.H{"error":"Registration failed. Check your name and contact details."});return}
  c.JSON(201,gin.H{"message":"registered"})
 }
+func (a Auth) CreateAdministrator(c *gin.Context) {
+ var in credentials
+ if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Email)=="" {
+  c.JSON(400,gin.H{"error":"Enter the administrator’s name, email and a password with 6 to 15 digits."})
+  return
+ }
+ err:=a.Service.RegisterAdministrator(in.Name,in.Email,in.Password)
+ if errors.Is(err,services.ErrPasswordDigits){c.JSON(400,gin.H{"error":err.Error()});return}
+ var sqlErr *driver.MySQLError
+ if errors.As(err,&sqlErr) {
+  if sqlErr.Number==1062 {c.JSON(409,gin.H{"error":"This email is already registered."});return}
+  catalogError(c,err)
+  return
+ }
+ if err!=nil {c.JSON(400,gin.H{"error":"Enter a valid name and email address."});return}
+ c.Status(201)
+}
+
 func cookie(c *gin.Context,value string,age int){
  c.SetSameSite(http.SameSiteStrictMode)
  c.SetCookie("session",value,age,"/","",os.Getenv("COOKIE_SECURE")!="false",true)
 }
 func (a Auth) Login(c *gin.Context){
  var in credentials
- if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Email)=="" {c.JSON(400,gin.H{"error":"Enter your email or mobile number."});return}
+ if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Email)=="" {c.JSON(400,gin.H{"error":"Enter your email, mobile number or staff username."});return}
  slog.Info("Login requested","ip",c.ClientIP())
  token,age,err:=a.Service.Login(in.Email,in.Password)
  if err!=nil {
@@ -43,10 +63,10 @@ func (a Auth) Login(c *gin.Context){
    slog.Warn("Login rejected","ip",c.ClientIP(),"reason","account not registered")
    c.JSON(401,gin.H{"code":"account_not_registered","error":"Account is not registered."})
   case errors.Is(err,services.ErrInvalidLoginIdentifier):
-   c.JSON(400,gin.H{"code":"invalid_login_identifier","error":"Hey dear, even typos need a touch-up! Please enter a valid email address or mobile number."})
+   c.JSON(400,gin.H{"code":"invalid_login_identifier","error":"Hey dear, even typos need a touch-up! Please enter a valid email, mobile number or staff username."})
   case errors.Is(err,services.ErrInvalidCredentials):
    slog.Warn("Login rejected","ip",c.ClientIP(),"reason","invalid credentials")
-   c.JSON(401,gin.H{"code":"invalid_credentials","error":"Email, mobile number or password is incorrect."})
+   c.JSON(401,gin.H{"code":"invalid_credentials","error":"Your login ID or password is incorrect."})
   default:
    slog.Error("Unable to complete login","ip",c.ClientIP())
    c.JSON(500,gin.H{"error":"Unable to log in. Please try again."})

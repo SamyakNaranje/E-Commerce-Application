@@ -28,7 +28,9 @@ func (h Shopping) Cart(c *gin.Context){
  }
  c.JSON(200,gin.H{"items":items,"available_total_paise":total})
 }
-func (h Shopping) SetCart(c *gin.Context){
+func (h Shopping) SetCart(c *gin.Context){h.saveCartQuantity(c,false)}
+func (h Shopping) AddCart(c *gin.Context){h.saveCartQuantity(c,true)}
+func (h Shopping) saveCartQuantity(c *gin.Context,increment bool){
  id,e:=strconv.ParseUint(c.Param("id"),10,64)
  var in struct{Quantity int64 `json:"quantity" binding:"required,gte=1,lte=1000"`}
  if e!=nil || id==0 || c.ShouldBindJSON(&in)!=nil{c.JSON(400,gin.H{"error":"invalid product or quantity"});return}
@@ -40,7 +42,13 @@ func (h Shopping) SetCart(c *gin.Context){
  if e:=tx.Where("id = ? AND active = ?",id,true).First(&p).Error;e!=nil{return e}
  var stock models.Inventory
  if e:=tx.First(&stock,"product_id = ?",id).Error;e!=nil{return e}
- if p.Expired(time.Now()) || stock.Quantity<in.Quantity{return errCartStock}
+ if increment {
+  var current models.CartItem
+  err:=tx.Where("user_id=? AND product_id=?",uid,id).First(&current).Error
+  if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound){return err}
+  in.Quantity+=current.Quantity
+ }
+ if p.Expired(time.Now()) || stock.Quantity<in.Quantity || in.Quantity>1000{return errCartStock}
  return tx.Clauses(clause.OnConflict{Columns:[]clause.Column{{Name:"user_id"},{Name:"product_id"}},DoUpdates:clause.AssignmentColumns([]string{"quantity","updated_at"})}).Create(&models.CartItem{UserID:uid,ProductID:id,Quantity:in.Quantity}).Error
  })
  if errors.Is(err,errCartStock){c.JSON(409,gin.H{"error":"insufficient stock"});return}

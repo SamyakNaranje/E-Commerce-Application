@@ -52,7 +52,7 @@ func registerPages(r *gin.Engine) {
 	}
 	r.GET("/", page("views/live-storefront.html"))
 	r.GET("/admin/login", func(c *gin.Context) { c.Redirect(http.StatusFound, "/login") })
-	for _, path := range []string{"/account", "/login", "/admin"} {
+	for _, path := range []string{"/account", "/login", "/admin", "/delivery-executive"} {
 		r.GET(path, page("views/shop.html"))
 	}
 }

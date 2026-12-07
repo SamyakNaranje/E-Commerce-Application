@@ -17,6 +17,7 @@ var errDeliveryArea=errors.New("delivery address outside service area")
 type minimumDeliveryOrder int64
 func (amount minimumDeliveryOrder) Error() string {return fmt.Sprintf("Home delivery requires an order of at least ₹%.2f. Free shop pickup is available.",float64(amount)/100)}
 var errCheckout=errors.New("cart, address, coupon or stock invalid")
+var errCheckoutCoupon=errors.New("This coupon is no longer available. Clear it or try another code.")
 func (h Checkout) CouponPreview(c *gin.Context) {
  var in struct{Code string `json:"code" binding:"required,max=80"`}
  if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Code)=="" {
@@ -37,6 +38,8 @@ func checkoutCouponPercent(db *gorm.DB, code string) (int64,error) {
  if coupon.DiscountPercent<1 || coupon.DiscountPercent>100{return 0,errCheckout}
  return coupon.DiscountPercent,nil
 }
+
+func (h Checkout) Options(c *gin.Context) { c.JSON(200,gin.H{"upi_available":upiAddress()!=""}) }
 
 func (h Checkout) Place(c *gin.Context){
  var in struct{
@@ -104,24 +107,35 @@ func (h Checkout) Place(c *gin.Context){
  code:=strings.ToUpper(strings.TrimSpace(in.Coupon))
  if code!=""{
  percent,err:=checkoutCouponPercent(tx,code)
+ if errors.Is(err,gorm.ErrRecordNotFound)||errors.Is(err,errCheckout){return errCheckoutCoupon}
  if err!=nil{return err}
  discount=subtotal*percent/100
  }
- order=models.Order{UserID:uid,CheckoutKey:in.Key,Status:"pending",TotalPaise:subtotal-discount+quote.Charge,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address}
+ total:=subtotal-discount+quote.Charge
+ if in.Method=="upi" && total>0 && upiAddress()=="" {return errUPIUnavailable}
+ if total==0 {in.Method="cod"}
+ order=models.Order{UserID:uid,CheckoutKey:in.Key,Status:"pending",TotalPaise:total,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address}
  if e:=tx.Create(&order).Error;e!=nil{return e}
  for i:=range items{items[i].OrderID=order.ID}
  if e:=tx.Create(&items).Error;e!=nil{return e}
  if e:=tx.Create(&models.Payment{OrderID:order.ID,Method:in.Method,Status:"pending",AmountPaise:order.TotalPaise}).Error;e!=nil{return e}
  if e:=tx.Where("user_id = ?",uid).Delete(&models.CartItem{}).Error;e!=nil{return e}
+ if e:=notifyCustomer(tx,order,fmt.Sprintf("Order #%d was placed.",order.ID));e!=nil{return e}
+ order.Items=items
  placed=true
  return nil
  })
+ if errors.Is(err,errUPIUnavailable){c.JSON(409,gin.H{"code":"upi_unavailable","error":err.Error()});return}
+ if errors.Is(err,errCheckoutCoupon){c.JSON(409,gin.H{"code":"coupon_unavailable","error":err.Error()});return}
  var minimum minimumDeliveryOrder
  if errors.As(err,&minimum){c.JSON(409,gin.H{"error":minimum.Error()});return}
  if errors.Is(err,errDeliveryLocation) || errors.Is(err,errDeliveryDistance) {c.JSON(409,gin.H{"error":err.Error()});return}
  if errors.Is(err,errDeliveryArea){c.JSON(409,gin.H{"error":deliveryAreaMessage()});return}
  if errors.Is(err,errCheckout)||errors.Is(err,services.ErrInvalidStock)||errors.Is(err,gorm.ErrRecordNotFound){c.JSON(409,gin.H{"error":"checkout unavailable: verify cart, stock, address and coupon"});return}
- if err!=nil{catalogError(c,err);return}
+ if err!=nil{
+  if in.Method=="upi" {paymentError(c,err)} else {catalogError(c,err)}
+  return
+ }
  if placed {slog.Info("Order placed","user_id",uid,"order_id",order.ID,"total_paise",order.TotalPaise,"payment_method",in.Method)}
  c.JSON(200,order)
 }

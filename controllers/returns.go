@@ -33,7 +33,8 @@ func(h Returns) Request(c *gin.Context){
  var count int64
  if e:=tx.Model(&models.ReturnRequest{}).Where("order_item_id = ?",item.ID).Count(&count).Error;e!=nil{return e};if count>0{return errReturn}
  ret=models.ReturnRequest{OrderItemID:item.ID,Reason:strings.TrimSpace(in.Reason),Status:"pending"}
- return tx.Create(&ret).Error
+ if err:=tx.Create(&ret).Error;err!=nil{return err}
+ return notifyCustomer(tx,o,"Your return request for "+item.ProductName+" was submitted.")
  })
  if errors.Is(err,errReturn){c.JSON(409,gin.H{"error":"return not eligible"});return};if err!=nil{catalogError(c,err);return};c.JSON(201,ret)
 }
@@ -74,6 +75,9 @@ func(h Returns) Update(c *gin.Context){
  if result.Error!=nil{return result.Error};if result.RowsAffected!=1{return errReturn}
  }
  if e:=tx.Model(&ret).Updates(map[string]interface{}{"status":in.Status,"admin_note":in.Note}).Error;e!=nil{return e}
+ var order models.Order
+ if e:=tx.Joins("JOIN order_items ON order_items.order_id=orders.id").Where("order_items.id = ?",ret.OrderItemID).First(&order).Error;e!=nil{return e}
+ if e:=notifyCustomer(tx,order,"Your return status is now "+in.Status+".");e!=nil{return e}
  return tx.Create(&models.AuditLog{UserID:shoppingUser(c),Action:"return_"+in.Status,Resource:c.Param("id")}).Error
  })
  if errors.Is(err,errReturn){c.JSON(409,gin.H{"error":"invalid return transition"});return};if err!=nil{catalogError(c,err);return};c.Status(204)

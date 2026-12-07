@@ -532,6 +532,7 @@ footer p { color: var(--muted); margin: 0; }
           <label><input type="radio" name="paymentMethod" value="cash"> <span id="cash-label">Cash on delivery</span></label>
           <label><input type="radio" name="paymentMethod" value="upi" checked> <span>UPI QR</span></label>
         </fieldset>
+        <p id="upi-unavailable" hidden>UPI is currently unavailable. You can pay with cash.</p>
       </div>
       <p id="checkout-error" role="alert"></p>
       <button type="submit" id="place-order" class="button full">Continue to payment</button>
@@ -539,7 +540,7 @@ footer p { color: var(--muted); margin: 0; }
     <div id="confirmation" hidden>
       <p>Your order has been placed.</p>
       <pre class="order-message" id="order-message"></pre>
-      <a id="whatsapp-order" class="button full whatsapp-button" target="_blank" rel="noopener noreferrer">My orders</a>
+      <a id="whatsapp-order" class="button full" target="_blank" rel="noopener noreferrer">My orders</a>
       <button type="button" id="edit-order" class="text-button">Close</button>
     </div>
   </dialog>

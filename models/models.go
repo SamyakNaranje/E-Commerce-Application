@@ -14,13 +14,14 @@ type User struct {
  Email *string `gorm:"size:254;uniqueIndex" json:"email"`
  Phone string `gorm:"size:10;not null;default:''" json:"phone"`
  LoginPhone *string `gorm:"size:10;uniqueIndex" json:"-"`
+ LoginUsername *string `gorm:"size:32;uniqueIndex" json:"username,omitempty"`
  ProfileAvatar string `gorm:"size:10;not null;default:''" json:"profile_avatar"`
  ProfilePhoto string `gorm:"type:longtext" json:"-"`
  PasswordHash string `gorm:"not null" json:"-"`
  SessionVersion int `gorm:"not null;default:0" json:"-"`
  CustomerType string `gorm:"size:12;not null;default:retail" json:"customer_type"`
  WholesaleApproved bool `gorm:"not null;default:false" json:"wholesale_approved"`
- Role string `gorm:"not null;default:customer;check:role IN ('admin','customer')" json:"role"`
+ Role string `gorm:"not null;default:customer;check:chk_users_role_v2,role IN ('admin','customer','delivery_executive')" json:"role"`
  Active bool `gorm:"not null;default:true" json:"active"`
 }
 type Category struct {
@@ -108,6 +109,7 @@ type Order struct {
  TotalPaise int64 `gorm:"check:total_paise >= 0"`
  Fulfillment string `gorm:"size:12;not null;default:delivery"`
  DeliveryDistanceMeters int
+ DeliveryExecutiveID *uint64 `gorm:"index" json:"delivery_executive_id,omitempty"`
  DeliveryAddress string `gorm:"not null"`
  Items []OrderItem
 }
@@ -129,6 +131,7 @@ type Payment struct {
  Status string `gorm:"default:pending"`
  AmountPaise int64 `gorm:"check:amount_paise >= 0"`
  Reference string
+ UPITransaction *UPITransaction `gorm:"foreignKey:PaymentID" json:"upi_transaction,omitempty"`
 }
 type ReturnRequest struct {
  Base

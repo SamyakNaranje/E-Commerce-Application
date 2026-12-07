@@ -4,6 +4,7 @@ import (
  "errors"
  "fmt"
  "strconv"
+ "time"
  "github.com/gin-gonic/gin"
  "gorm.io/gorm"
  "gorm.io/gorm/clause"
@@ -48,7 +49,25 @@ func (h Orders) list(c *gin.Context,admin bool){
   c.JSON(200,gin.H{"items":result,"total":total,"page":page})
   return
  }
- c.JSON(200,gin.H{"items":rows,"total":total,"page":page})
+ type customerOrder struct {
+  models.Order
+  CanCancel bool `json:"can_cancel"`
+  CanInvoice bool `json:"can_invoice"`
+ }
+ ids:=make([]uint64,0,len(rows))
+ for _,row:=range rows {ids=append(ids,row.ID)}
+ statuses:=map[uint64]string{}
+ if len(ids)>0 {
+  var payments []models.Payment
+  if err:=h.DB.WithContext(c.Request.Context()).Select("order_id","status").Where("order_id IN ?",ids).Find(&payments).Error;err!=nil{catalogError(c,err);return}
+  for _,payment:=range payments {statuses[payment.OrderID]=payment.Status}
+ }
+ result:=make([]customerOrder,0,len(rows))
+ for _,row:=range rows {
+  status:=statuses[row.ID]
+  result=append(result,customerOrder{Order:row,CanCancel:allowedOrderTransition(row.Status,"cancelled","",status,false),CanInvoice:status=="paid"})
+ }
+ c.JSON(200,gin.H{"items":result,"total":total,"page":page})
 }
 func(h Orders) List(c *gin.Context){h.list(c,false)}
 func(h Orders) AdminList(c *gin.Context){h.list(c,true)}
@@ -58,10 +77,25 @@ func(h Orders) detail(c *gin.Context,admin bool){
  if !admin{q=q.Where("user_id = ?",shoppingUser(c))}
  if e:=q.First(&o).Error;e!=nil{catalogError(c,e);return}
  var p models.Payment
- if e:=h.DB.Where("order_id = ?",o.ID).First(&p).Error;e!=nil{catalogError(c,e);return}
+ if e:=h.DB.WithContext(c.Request.Context()).Preload("UPITransaction").Where("order_id = ?",o.ID).First(&p).Error;e!=nil{catalogError(c,e);return}
  history:=[]models.OrderEvent{}
  if e:=h.DB.Where("order_id = ?",o.ID).Order("id ASC").Find(&history).Error;e!=nil{catalogError(c,e);return}
- c.JSON(200,gin.H{"order":o,"payment":p,"history":history})
+ result:=gin.H{"order":o,"payment":p,"history":history}
+ if !admin {
+  eligible:=[]uint64{}
+  var deliveredAt time.Time
+  for _,event:=range history {if event.ToStatus=="delivered"{deliveredAt=event.CreatedAt}}
+  if o.Status=="delivered" && !deliveredAt.IsZero() && !time.Now().After(deliveredAt.Add(7*24*time.Hour)){
+   var claimed []uint64
+   if err:=h.DB.WithContext(c.Request.Context()).Model(&models.ReturnRequest{}).
+    Where("order_item_id IN (SELECT id FROM order_items WHERE order_id = ?)",o.ID).Pluck("order_item_id",&claimed).Error;err!=nil{catalogError(c,err);return}
+   returned:=map[uint64]bool{}
+   for _,id:=range claimed{returned[id]=true}
+   for _,item:=range o.Items {if !returned[item.ID]{eligible=append(eligible,item.ID)}}
+  }
+  result["returnable_item_ids"]=eligible
+ }
+ c.JSON(200,result)
 }
 func(h Orders) Detail(c *gin.Context){h.detail(c,false)}
 func(h Orders) AdminDetail(c *gin.Context){h.detail(c,true)}
@@ -69,8 +103,9 @@ func(h Orders) transition(c *gin.Context,next string,admin bool){
  err:=h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB)error{
  var o models.Order
  q:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("id = ?",c.Param("id"))
- if !admin{q=q.Where("user_id = ?",shoppingUser(c))}
+ if !admin {q=q.Where("user_id = ?",shoppingUser(c))}
  if e:=q.First(&o).Error;e!=nil{return e}
+
  if o.Status==next{return nil}
  var p models.Payment
  if e:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("order_id = ?",o.ID).First(&p).Error;e!=nil{return e}
@@ -86,22 +121,27 @@ func(h Orders) transition(c *gin.Context,next string,admin bool){
  for _,i:=range items{if _,e:=services.AdjustTx(tx,i.ProductID,i.Quantity,"order cancellation");e!=nil{return e}}
  if e:=tx.Model(&p).Update("status","cancelled").Error;e!=nil{return e}
  case "confirmed":
- if !admin || o.Status!="pending" || p.Method!="cod" || p.Status!="pending"{return errOrderState}
+ if !admin || o.Status!="pending"{return errOrderState}
  case "packed":
  if !admin || o.Status!="confirmed"{return errOrderState}
  case "shipped":
- if !admin || o.Status!="packed"{return errOrderState}
+ if o.DeliveryExecutiveID==nil || o.Status!="packed"{return errOrderState}
  case "delivered":
- if !admin || (o.Status!="shipped" && !pickupCollection){return errOrderState}
- if p.Method=="cod" && p.Status=="pending"{if e:=tx.Model(&p).Update("status","paid").Error;e!=nil{return e}}else if p.Status!="paid"{return errOrderState}
+ if o.Status!="shipped" && !pickupCollection{return errOrderState}
+ if p.Method=="cod" && p.Status=="pending" && (pickupCollection || p.AmountPaise==0){if e:=tx.Model(&p).Update("status","paid").Error;e!=nil{return e}}else if p.Status!="paid"{return errPaymentState}
  default:return errOrderState
  }
  previous:=o.Status
  if e:=tx.Model(&o).Update("status",next).Error;e!=nil{return e}
  if e:=tx.Create(&models.OrderEvent{OrderID:o.ID,FromStatus:previous,ToStatus:next,ActorID:shoppingUser(c)}).Error;e!=nil{return e}
+ label:=next
+ if next=="shipped"{label="dispatched"}
+ if pickupCollection{label="collected"}
+ if e:=notifyCustomer(tx,o,fmt.Sprintf("Order #%d is %s.",o.ID,label));e!=nil{return e}
  return tx.Create(&models.AuditLog{UserID:shoppingUser(c),Action:"order_"+next,Resource:fmt.Sprintf("order:%d",o.ID)}).Error
  })
- if errors.Is(err,errOrderState){c.JSON(409,gin.H{"error":"order transition not allowed; paid or submitted payments require review"});return}
+ if errors.Is(err,errPaymentState){c.JSON(409,gin.H{"error":"Record the payment before marking this order delivered."});return}
+ if errors.Is(err,errOrderState){c.JSON(409,gin.H{"error":"This order cannot be moved to that status."});return}
  if err!=nil{catalogError(c,err);return};c.JSON(200,gin.H{"status":next})
 }
 func(h Orders) Cancel(c *gin.Context){h.transition(c,"cancelled",false)}
@@ -114,7 +154,7 @@ func(h Orders) AdminStatus(c *gin.Context){
 func allowedOrderTransition(current,next,method,payment string,admin bool)bool{
  switch next{
  case "cancelled":return (current=="pending" || current=="confirmed") && payment=="pending"
- case "confirmed":return admin && current=="pending" && method=="cod" && payment=="pending"
+ case "confirmed":return admin && current=="pending" && (payment=="paid" || (method=="cod" && payment=="pending"))
  case "packed":return admin && current=="confirmed" && (payment=="paid" || (method=="cod" && payment=="pending"))
  case "shipped":return admin && current=="packed" && (payment=="paid" || (method=="cod" && payment=="pending"))
  case "delivered":return admin && current=="shipped" && (payment=="paid" || (method=="cod" && payment=="pending"))

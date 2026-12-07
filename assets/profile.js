@@ -41,10 +41,18 @@ async function prepareProfilePhoto(file) {
 }
 
 
+function orderStatusLabel(status, fulfillment) {
+  if(fulfillment==='pickup' && status==='packed') return 'Ready for pickup';
+  if(fulfillment==='pickup' && status==='delivered') return 'Collected';
+  if(status==='shipped') return 'Dispatched';
+  if(status==='packed') return 'Packed · Ready for dispatch';
+  return status.replaceAll('_',' ');
+}
+
 function orderSummary(order, parent) {
   const row = el('article', '', parent);
   el('strong', 'Order #'+order.id+' · '+money(order.TotalPaise), row);
-  el('p', new Date(order.created_at).toLocaleDateString('en-IN')+' · '+(order.Fulfillment==='pickup' && order.Status==='packed'?'Ready for pickup':order.Fulfillment==='pickup' && order.Status==='delivered'?'Collected':order.Status.replaceAll('_',' '))+' · '+(order.Fulfillment==='pickup'?'Shop pickup':'Home delivery'), row);
+  el('p', new Date(order.created_at).toLocaleDateString('en-IN')+' · '+orderStatusLabel(order.Status,order.Fulfillment)+' · '+(order.Fulfillment==='pickup'?'Shop pickup':'Home delivery'), row);
   if (order.Items?.length) {
     const list=el('ul','',row);
     for (const item of order.Items) el('li',item.ProductName+' × '+item.Quantity,list);
@@ -159,8 +167,8 @@ function changePassword() {
   const current=el('input','',el('label','Current password',editor));
   Object.assign(current,{type:'password',autocomplete:'current-password',required:true,maxLength:72});
   const next=el('input','',el('label','New password',editor));
-  Object.assign(next,{type:'password',autocomplete:'new-password',required:true,minLength:12,maxLength:72});
-  el('small','Use at least 12 characters with upper and lower case letters, a number and a symbol.',editor);
+  Object.assign(next,{type:'password',autocomplete:'new-password',required:true,minLength:6,maxLength:15,inputMode:'numeric',pattern:'[0-9]{6,15}'});
+  el('small','Use 6 to 15 digits (0–9).',editor);
   const submit=el('button','Change password',editor);
   submit.type='submit';
   editor.onsubmit=event=>{

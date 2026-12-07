@@ -46,7 +46,7 @@ func(h Delivery) Addresses(c *gin.Context){
 func(h Delivery) SaveAddress(c *gin.Context){
  var in addressInput
  if c.ShouldBindJSON(&in)!=nil || !pinPattern.MatchString(in.PostalCode)||!phonePattern.MatchString(in.Phone)||strings.TrimSpace(in.Recipient)==""||strings.TrimSpace(in.Line)==""||strings.TrimSpace(in.City)==""{c.JSON(400,gin.H{"error":"invalid address"});return}
- a:=models.Address{UserID:shoppingUser(c),Recipient:strings.TrimSpace(in.Recipient),Phone:in.Phone,Line:strings.TrimSpace(in.Line),City:strings.TrimSpace(in.City),PostalCode:in.PostalCode}
+ a:=models.Address{UserID:shoppingUser(c),Recipient:strings.TrimSpace(in.Recipient),Phone:in.Phone,Line:strings.Join(strings.Fields(in.Line)," "),City:strings.Join(strings.Fields(in.City)," "),PostalCode:in.PostalCode}
  if id:=c.Param("id");id!=""{
  r:=h.DB.Model(&models.Address{}).Where("id = ? AND user_id = ?",id,a.UserID).Updates(map[string]interface{}{"recipient":a.Recipient,"phone":a.Phone,"line":a.Line,"city":a.City,"postal_code":a.PostalCode})
  if r.Error!=nil{catalogError(c,r.Error);return};if r.RowsAffected==0{catalogError(c,gorm.ErrRecordNotFound);return};c.Status(204);return
@@ -55,7 +55,9 @@ func(h Delivery) SaveAddress(c *gin.Context){
   var customer models.User
   if err:=tx.Select("id").Clauses(clause.Locking{Strength:"UPDATE"}).First(&customer,a.UserID).Error;err!=nil{return err}
   var saved models.Address
-  result:=tx.Where(&a).Order("id DESC").First(&saved)
+  result:=tx.Where("user_id = ? AND phone = ? AND postal_code = ?",a.UserID,a.Phone,a.PostalCode).
+   Where("recipient COLLATE utf8mb4_0900_as_ci = ? AND line COLLATE utf8mb4_0900_as_ci = ? AND city COLLATE utf8mb4_0900_as_ci = ?",a.Recipient,a.Line,a.City).
+   Order("id DESC").First(&saved)
   if result.Error==nil {a=saved;return nil}
   if !errors.Is(result.Error,gorm.ErrRecordNotFound){return result.Error}
   return tx.Create(&a).Error
@@ -81,10 +83,10 @@ func(h Delivery) Check(c *gin.Context){
  if r.RowsAffected==0{c.JSON(200,gin.H{"serviceable":false});return}
  point:=deliveryPoint{}
  if raw:=c.Query("latitude");raw!="" {
-  if value,err:=strconv.ParseFloat(raw,64);err==nil {point.Latitude=&value}
+  value,err:=strconv.ParseFloat(raw,64);if err!=nil {c.JSON(400,gin.H{"error":errDeliveryLocation.Error()});return};point.Latitude=&value
  }
  if raw:=c.Query("longitude");raw!="" {
-  if value,err:=strconv.ParseFloat(raw,64);err==nil {point.Longitude=&value}
+  value,err:=strconv.ParseFloat(raw,64);if err!=nil {c.JSON(400,gin.H{"error":errDeliveryLocation.Error()});return};point.Longitude=&value
  }
  quote,err:=distanceQuote(point,a.ChargePaise)
  if errors.Is(err,errDeliveryLocation) {

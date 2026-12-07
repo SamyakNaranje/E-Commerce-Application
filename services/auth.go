@@ -4,7 +4,6 @@ import (
  "errors"
  "regexp"
  "log/slog"
- "unicode"
  "strings"
  "net/mail"
  "time"
@@ -24,6 +23,7 @@ var ErrSessionInactive = errors.New("session expired due to inactivity")
 var ErrAccountNotRegistered = errors.New("account is not registered")
 var ErrInvalidLoginIdentifier = errors.New("invalid login identifier")
 var ErrInvalidCredentials = errors.New("invalid credentials")
+var ErrPasswordDigits = errors.New("Password must contain 6 to 15 digits.")
 
 type Claims struct {
  UserID uint64 `json:"uid"`
@@ -37,17 +37,17 @@ func secret() ([]byte,error) {
  if len(s)<32 { return nil,errors.New("JWT_SECRET must be at least 32 bytes") }
  return []byte(s),nil
 }
-func strongPassword(p string)bool{
- if len(p)<12||len(p)>72{return false}
- var upper,lower,digit,symbol bool
- for _,r:=range p{if unicode.IsControl(r){return false};upper=upper||unicode.IsUpper(r);lower=lower||unicode.IsLower(r);digit=digit||unicode.IsDigit(r);symbol=symbol||unicode.IsPunct(r)||unicode.IsSymbol(r)}
- return upper&&lower&&digit&&symbol
+var passwordPattern=regexp.MustCompile("^[0-9]{6,15}$")
+
+func validNewPassword(password string)bool{
+ return passwordPattern.MatchString(password)
 }
 func ValidProfileAvatar(value string) bool {
  return value=="" || value=="male" || value=="female"
 }
 
 var mobilePattern=regexp.MustCompile("^[6-9][0-9]{9}$")
+var usernamePattern=regexp.MustCompile("^[a-z][a-z0-9_-]{2,31}$")
 
 func validEmail(email string) bool {
  if len(email)>254{return false}
@@ -56,27 +56,44 @@ func validEmail(email string) bool {
 }
 
 func (a Auth) Register(name,email,password,avatar,phone,customerType string) error {
+ return a.register(name,email,password,avatar,phone,customerType,"customer","")
+}
+
+func (a Auth) RegisterDeliveryExecutive(name,email,username,password string) error {
+ username=strings.ToLower(strings.TrimSpace(username))
+ if !usernamePattern.MatchString(username) {return ErrInvalidLoginIdentifier}
+ return a.register(name,email,password,"","","retail","delivery_executive",username)
+}
+
+func (a Auth) RegisterAdministrator(name,email,password string) error {
+ return a.register(name,email,password,"","","retail","admin","")
+}
+
+func (a Auth) register(name,email,password,avatar,phone,customerType,role,username string) error {
  phone=strings.TrimSpace(phone)
  if customerType=="" {customerType="retail"}
  if (phone!="" && !mobilePattern.MatchString(phone)) || (customerType!="retail" && customerType!="wholesale") {return errors.New("invalid registration details")}
  if !ValidProfileAvatar(avatar) {return errors.New("invalid profile avatar")}
  email=strings.ToLower(strings.TrimSpace(email))
  name=strings.TrimSpace(name)
- if (email=="" && phone=="") || len(name)==0 || len(name)>120 || !strongPassword(password) {return errors.New("invalid registration")}
+ if (email=="" && phone=="" && username=="") || len(name)==0 || len(name)>120 {return errors.New("invalid registration")}
+ if !validNewPassword(password) {return ErrPasswordDigits}
  if email!="" && !validEmail(email) {return errors.New("invalid email address")}
  hash,err:=bcrypt.GenerateFromPassword([]byte(password),bcrypt.DefaultCost)
  if err!=nil{return err}
- user:=models.User{Name:name,PasswordHash:string(hash),Role:"customer",Active:true,ProfileAvatar:avatar,Phone:phone,CustomerType:customerType}
+ user:=models.User{Name:name,PasswordHash:string(hash),Role:role,Active:true,ProfileAvatar:avatar,Phone:phone,CustomerType:customerType}
  if email!="" {user.Email=&email}
  if phone!="" {user.LoginPhone=&phone}
+ if username!="" {user.LoginUsername=&username}
  if err:=a.DB.Create(&user).Error;err!=nil{return err}
- slog.Info("Customer account created","user_id",user.ID,"role",user.Role)
+ slog.Info("Account created","user_id",user.ID,"role",user.Role)
  return nil
 }
 func (a Auth) Login(identifier,password string)(string,int,error){
  identifier=strings.ToLower(strings.TrimSpace(identifier))
  mobile:=mobilePattern.MatchString(identifier)
- if !mobile && !validEmail(identifier) {return "",0,ErrInvalidLoginIdentifier}
+ email:=validEmail(identifier)
+ if !mobile && !email && !usernamePattern.MatchString(identifier) {return "",0,ErrInvalidLoginIdentifier}
  if len(password)==0 || len(password)>72 {return "",0,ErrInvalidCredentials}
 
  ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
@@ -84,8 +101,10 @@ func (a Auth) Login(identifier,password string)(string,int,error){
  query:=a.DB.WithContext(ctx).Omit("ProfilePhoto")
  if mobile {
   query=query.Where("login_phone = ?",identifier)
- } else {
+ } else if email {
   query=query.Where("email = ?",identifier)
+ } else {
+  query=query.Where("login_username = ? AND role = ?",identifier,"delivery_executive")
  }
  if err:=query.First(&u).Error;err!=nil {
   if errors.Is(err,gorm.ErrRecordNotFound) {return "",0,ErrAccountNotRegistered}
@@ -137,8 +156,9 @@ func (claims *Claims) RefreshActivity(role string) (string,int,error) {
 }
 
 func (a Auth) ChangePassword(userID uint64, current, next string) error {
- if !strongPassword(next) || current==next || len(current)>72 {
-  return errors.New("Choose a different password that meets the requirements.")
+ if !validNewPassword(next) {return ErrPasswordDigits}
+ if current==next || len(current)>72 {
+  return errors.New("Choose a different password.")
  }
  var user models.User
  if err:=a.DB.Select("id","password_hash").Where("id = ? AND active = ?",userID,true).First(&user).Error;err!=nil ||

@@ -1,4 +1,4 @@
-param([int]$Port = 8080, [string]$BindAddress = '127.0.0.1')
+param([int]$Port = 8080, [string]$BindAddress = '127.0.0.1', [switch]$Lan)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 $server = $null
@@ -25,8 +25,12 @@ function Publish-Revision {
 }
 try {
     if ($Port -lt 1 -or $Port -gt 65535) { throw 'Invalid port' }
+    if ($Lan -and $PSBoundParameters.ContainsKey('BindAddress')) { throw 'Choose either -Lan or -BindAddress.' }
+    if ($Lan) { $BindAddress = [Net.IPAddress]::Any.ToString() }
     $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse($BindAddress), $Port)
-    try { $probe.Start() } finally { $probe.Stop() }
+    try { $probe.Start() }
+    catch { throw "Cannot listen on $BindAddress port $Port. Stop the previous Beauty Hub server or use a different port." }
+    finally { $probe.Stop() }
     [void][IO.Directory]::CreateDirectory($buildDir)
     $env:SHOP_DEV_STAMP = $stamp
     $env:BIND_ADDRESS = $BindAddress
@@ -41,6 +45,13 @@ try {
             $next = Join-Path $buildDir ('shop-' + [guid]::NewGuid().ToString('N') + '.exe')
             & go build -o $next .
             if ($LASTEXITCODE -eq 0) {
+                & $next -migrate
+                if ($LASTEXITCODE -ne 0) {
+                    Remove-Item -LiteralPath $next -ErrorAction SilentlyContinue
+                    Write-Warning "MySQL migration failed. Correct the database setup and save a Go file or .env to retry."
+                    Start-Sleep -Milliseconds 350
+                    continue
+                }
                 if ($server) {
                     if (!$server.HasExited) { $server.Kill(); $server.WaitForExit() }
                     Remove-Item -LiteralPath $binary -ErrorAction SilentlyContinue
@@ -48,7 +59,20 @@ try {
                 $binary = $next
                 Publish-Revision
                 $server = Start-Process -FilePath $binary -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
-                Write-Host "Serving $([UriBuilder]::new('http', $BindAddress, $Port).Uri.AbsoluteUri) with live reload"
+                if ($Lan) {
+                    Write-Host "Serving http://127.0.0.1:$Port/ with live reload"
+                    $interfaces = [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()
+                    foreach ($adapter in $interfaces) {
+                        if ($adapter.OperationalStatus -ne 'Up' -or $adapter.NetworkInterfaceType -eq 'Loopback') { continue }
+                        foreach ($address in $adapter.GetIPProperties().UnicastAddresses) {
+                            if ($address.Address.AddressFamily -eq 'InterNetwork' -and $address.Address.ToString() -notlike '169.254.*') {
+                                Write-Host "LAN ($($adapter.Name)) http://$($address.Address):$Port/"
+                            }
+                        }
+                    }
+                } else {
+                    Write-Host "Serving $([UriBuilder]::new('http', $BindAddress, $Port).Uri.AbsoluteUri) with live reload"
+                }
             } else { Write-Warning 'Build failed. Save a Go file to retry.' }
         } elseif ($web -ne $lastWeb -and $server) {
             Publish-Revision

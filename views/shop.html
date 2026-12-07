@@ -21,13 +21,14 @@
           <p class="login-eyebrow">Welcome to</p>
           <h2>Beauty Hub</h2>
           <form id="login">
-            <label for="login-email">Email or mobile number</label>
+            <label for="login-email">Email, mobile number or staff username</label>
             <input id="login-email" name="email" type="text" autocomplete="username" aria-describedby="login-error" required>
             <label for="login-password">Password</label>
             <input id="login-password" name="password" type="password" autocomplete="current-password" aria-describedby="login-error" required>
             <p id="login-error" role="alert"></p>
             <button type="submit">Log in</button>
           </form>
+          <p class="login-switch"><button type="button" id="show-recovery">Forgot password?</button></p>
           <p class="login-switch">New to Beauty Hub? <button type="button" id="show-signup">Create an account</button></p>
         </div>
         <div id="signup-pane" hidden>
@@ -38,8 +39,8 @@
             <p class="register-contact-note">Enter an email address or mobile number. You can add both.</p>
             <label for="register-email">Email address</label>
             <input id="register-email" name="email" type="email" autocomplete="email">
-            <label for="register-password">Password</label>
-            <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" required>
+            <label for="register-password">6–15 digit password</label>
+            <input id="register-password" name="password" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{6,15}" minlength="6" maxlength="15" required>
             <label for="register-phone">Mobile number</label>
             <input id="register-phone" name="phone" type="tel" autocomplete="tel-national" pattern="[6-9][0-9]{9}" maxlength="10">
             <label for="register-type">Customer type</label>
@@ -56,6 +57,22 @@
             <button type="submit">Create account</button>
           </form>
           <p class="login-switch">Already have an account? <button type="button" id="show-login">Log in</button></p>
+        </div>
+        <div id="recovery-pane" hidden>
+          <h2>Reset your password</h2>
+          <form id="request-reset">
+            <label for="recovery-contact">Email or mobile number</label>
+            <input id="recovery-contact" name="identifier" autocomplete="username" maxlength="254" required>
+            <button type="submit">Send reset link</button>
+          </form>
+          <form id="confirm-reset" hidden>
+            <label for="reset-password">New password</label>
+            <input id="reset-password" name="password" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{6,15}" minlength="6" maxlength="15" required>
+            <p>Use 6 to 15 digits (0–9).</p>
+            <button type="submit">Save password</button>
+          </form>
+          <p id="recovery-status" role="status"></p>
+          <p class="login-switch"><button type="button" id="recovery-back">Back to login</button></p>
         </div>
       </div>
       <img class="login-hero" src="/assets/shop-hero.jpg" alt="A burgundy handbag, rose makeup and gold hoops in warm sunlight">

@@ -31,3 +31,20 @@ func Admin(c *gin.Context){
  if !ok || !valid || u.Role!="admin" {c.AbortWithStatusJSON(http.StatusForbidden,gin.H{"error":"admin required"});return}
  c.Next()
 }
+
+
+func DeliveryExecutive(c *gin.Context) {
+ if c.MustGet("user").(models.User).Role!="delivery_executive" {
+  c.AbortWithStatusJSON(http.StatusForbidden,gin.H{"error":"delivery executive required"})
+  return
+ }
+ c.Next()
+}
+
+func ShoppingAccount(c *gin.Context) {
+ if c.MustGet("user").(models.User).Role=="delivery_executive" {
+  c.AbortWithStatusJSON(http.StatusForbidden,gin.H{"error":"shopping account required"})
+  return
+ }
+ c.Next()
+}

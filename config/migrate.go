@@ -29,12 +29,21 @@ func Migrate(db *gorm.DB) error {
 		&models.AuditLog{},
 		&models.OrderEvent{},
 		&models.Shipment{},
+		&models.PaymentReferenceClaim{},
+		&models.UPITransaction{},
+		&models.CustomerNotification{},
+		&models.PasswordReset{},
 	); err != nil {
 		return err
 	}
 
 	// AutoMigrate leaves existing NOT NULL columns unchanged when the model permits NULL.
 	migrator := db.Migrator()
+	if migrator.HasConstraint(&models.User{}, "chk_users_role") {
+		if err := db.Exec("ALTER TABLE users DROP CHECK chk_users_role").Error; err != nil {
+			return err
+		}
+	}
 	columns, err := migrator.ColumnTypes(&models.User{})
 	if err != nil {
 		return err

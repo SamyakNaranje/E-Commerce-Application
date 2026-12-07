@@ -17,6 +17,7 @@ function displayValue(key, value) {
   if (value == null || value === '' || String(value).startsWith('0001-01-01')) return '—';
   if (/paise$/i.test(key)) return money(value);
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (['status','fromstatus','tostatus'].includes(key.toLowerCase()) && value==='shipped') return 'Dispatched';
   if (typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value))
     return new Date(value).toLocaleString('en-IN');
   return String(value).replace(key.toLowerCase()==='status' ? /_/g : /$^/, ' ');
@@ -53,40 +54,42 @@ const recordFields = {
   'Delivery areas': ['PostalCode','ChargePaise','MinOrderPaise','FreeDeliveryAbovePaise','Active'],
   Coupons: ['Code','DiscountPercent','ExpiresAt','Active']
 };
-function customerDetails(customer, details, back) {
-  const avatar=el('span','',details);
-  avatar.className='profile-avatar profile-avatar-large';
-  showProfileAvatar(avatar,customer.profile_avatar,'',customer.name);
-  const {profile_avatar,email,...fields}=customer;
-  displayDetails({'login email':email,...fields},details);
-  const actions=el('div','',details);
-  actions.className='customer-actions';
-  async function update(field,value) {
-    Object.assign(customer,await api('/admin/customers/'+customer.id,'PUT',{[field]:value}));
-    details.querySelectorAll(':scope > :not(summary)').forEach(node=>node.remove());
-    customerDetails(customer,details,back);
-    details.open=false;
-    details.open=true;
-    const row=details.closest('tr');
-    if(row) {
+function customerDetails(customer, details, back, row) {
+  let photo='';
+  let loaded=false;
+  let loading=false;
+  let avatar;
+
+  function render() {
+    details.replaceChildren();
+    avatar=el('span','',details);
+    avatar.className='profile-avatar profile-avatar-large';
+    showProfileAvatar(avatar,customer.profile_avatar,photo,customer.name);
+    const {profile_avatar,email,...fields}=customer;
+    displayDetails({'login email':email,...fields},details);
+    const actions=el('div','',details);
+    actions.className='customer-actions';
+    async function update(field,value) {
+      Object.assign(customer,await api('/admin/customers/'+customer.id,'PUT',{[field]:value}));
       row.cells[3].textContent=displayValue('customer_type',customer.customer_type);
       row.cells[4].textContent=displayValue('wholesale_approved',customer.wholesale_approved);
       row.cells[5].textContent=displayValue('active',customer.active);
+      render();
     }
+    btn(customer.active?'Block customer':'Unblock customer',()=>update('active',!customer.active),actions);
+    if(customer.customer_type==='wholesale') {
+      btn(customer.wholesale_approved?'Revoke wholesale':'Approve wholesale',()=>update('wholesale_approved',!customer.wholesale_approved),actions);
+    }
+    btn('View orders',()=>recordList('Admin orders','/admin/orders',1,'',{...customer,back}),details);
   }
-  btn(customer.active?'Block customer':'Unblock customer',()=>update('active',!customer.active),actions);
-  if(customer.customer_type==='wholesale') {
-    btn(customer.wholesale_approved?'Revoke wholesale':'Approve wholesale',()=>update('wholesale_approved',!customer.wholesale_approved),actions);
-  }
-  btn('View orders',()=>recordList('Admin orders','/admin/orders',1,'',{...customer,back}),details);
-  let loading=false;
-  let loaded=false;
-  details.ontoggle=async () => {
-    if (!details.open || loading || loaded) return;
+
+  render();
+  return async ()=>{
+    if(loading || loaded) return;
     loading=true;
     try {
-      const {photo}=await api('/admin/customers/'+customer.id+'/photo');
-      if (details.isConnected) showProfileAvatar(avatar,customer.profile_avatar,photo,customer.name);
+      ({photo}=await api('/admin/customers/'+customer.id+'/photo'));
+      if(details.isConnected) showProfileAvatar(avatar,customer.profile_avatar,photo,customer.name);
       loaded=true;
     } catch {
       avatar.title='Could not load the uploaded photo. Reopen to retry.';
@@ -98,14 +101,19 @@ function adminOrderDetails(row,details,refresh) {
   const content=el('div','',details);
   let loading=false;
   let loaded=false;
-  details.ontoggle=async()=>{
-    if(!details.open || loading || loaded)return;
+  return async()=>{
+    if(loading || loaded)return;
     loading=true;
     content.replaceChildren();
     try {
       const {order,payment,history}=await api('/admin/orders/'+row.id);
       if(!details.isConnected)return;
-      displayDetails({order,payment,history},content);
+      const {Items,...orderFields}=order;
+      for(const [heading,records] of [['Order',orderFields],['Order items',Items || []],['Payment',payment],['Order history',history]]) {
+        const section=el('section','',content);
+        el('h4',heading,section);
+        displayDetails(records,section);
+      }
       const actions=el('div','',content);
       actions.className='customer-actions';
       const route='/admin/orders/'+row.id;
@@ -114,28 +122,71 @@ function adminOrderDetails(row,details,refresh) {
         await api(route+'/status','PUT',{status:next});
         await refresh();
       },actions);
-      if(order.Status==='pending'&&payment.Method==='cod'&&payment.Status==='pending')
-        status('Accept order','confirmed');
+      if(order.Status==='pending'&&(payment.Status==='paid'||(payment.Method==='cod'&&payment.Status==='pending')))
+        status('Confirm order','confirmed');
       if(['pending','confirmed'].includes(order.Status)&&payment.Status==='pending')
         status('Reject / cancel','cancelled');
       if(order.Status==='confirmed')status(order.Fulfillment==='pickup'?'Ready for pickup':'Mark packed','packed');
-      if(order.Status==='packed'&&order.Fulfillment!=='pickup')status('Mark dispatched','shipped');
-      if(order.Status==='shipped'||(order.Status==='packed'&&order.Fulfillment==='pickup')){
-        const label=order.Fulfillment==='pickup'?'Mark collected':'Mark delivered';
-        status(label+(payment.Method==='cod'?' and cash received':''),'delivered');
+      if(order.Fulfillment==='pickup'&&order.Status==='packed')
+        status('Mark collected'+(payment.Method==='cod'?' and cash received':''),'delivered');
+      if(order.Fulfillment==='delivery'&&(order.Status==='packed'||(order.Status==='shipped'&&!order.delivery_executive_id))) {
+        await deliveryAssignment(order,route,actions,refresh);
       }
-      if(order.Status==='pending' && payment.Method==='upi' && payment.Status==='submitted') {
+      if(order.Fulfillment==='delivery'&&order.Status==='packed'&&order.delivery_executive_id)
+        status('Mark dispatched','shipped');
+      if(order.Fulfillment==='delivery'&&order.Status==='shipped'&&(payment.Status==='paid'||payment.AmountPaise===0))
+        status('Mark delivered','delivered');
+      if(order.Fulfillment==='delivery'&&['shipped','delivered'].includes(order.Status)&&payment.Method==='cod'&&payment.AmountPaise>0&&['paid','pending'].includes(payment.Status)) {
+        const next=payment.Status==='paid'?'pending':'paid';
+        const label=next==='pending'?'Reopen cash payment':'Confirm cash payment';
+        btn(label,async()=>{
+          const question=next==='pending'?'Change this cash payment to Pending? Only an admin can confirm it again.':'Confirm that the cash has been received?';
+          if(!confirm(question))return;
+          await api(route+'/cash-payment','PUT',{status:next});
+          await refresh();
+        },actions);
+      }
+      if(order.Status==='pending' && payment.Method==='upi' && ['pending','submitted'].includes(payment.Status)) {
         const verification=el('form','',actions);
-        const decision=el('select','',el('label','UPI decision ',verification));
-        el('option','Approve',decision).value='approve';
-        el('option','Reject',decision).value='reject';
+        const decision=el('select','',el('label','UPI payment action ',verification));
+        el('option','Select an action',decision).value='';
+        decision.required=true;
+        el('option','Confirm UPI payment',decision).value='approve';
+        const submitted=payment.Status==='submitted';
+        if(submitted) el('option','Reject submitted reference',decision).value='reject';
+        el('p','Match the '+money(payment.AmountPaise)+' credit and UPI reference in your bank or merchant app before confirming.',verification);
+        const reference=el('input','',el('label','Bank UPI reference / UTR ',verification));
+        reference.maxLength=100;
+        reference.minLength=6;
+        if(submitted) {
+          reference.value=payment.Reference;
+          reference.readOnly=true;
+        }
         const note=el('input','',el('label','Verification note ',verification));
         note.required=true;note.maxLength=200;
+        const payerFields = {};
+        for(const [key,label,max] of [['payer_name','Payer name',120],['payer_upi_id','Payer UPI ID',160],['bank_name','Bank name',120],['upi_app','UPI app',80]]) {
+          const field = el('input','',el('label',label,verification));
+          field.maxLength = max;
+          payerFields[key] = field;
+        }
+        function selectDecision() {
+          reference.disabled=decision.value!=='approve';
+          reference.required=!submitted && !reference.disabled;
+          reference.closest('label').hidden=reference.disabled;
+          for(const field of Object.values(payerFields)) {
+            field.disabled = decision.value!=='approve';
+            field.closest('label').hidden = field.disabled;
+          }
+        }
+        decision.onchange = selectDecision;
+        selectDecision();
         el('button','Save decision',verification).type='submit';
         verification.onsubmit=event=>{
           event.preventDefault();
           run(async()=>{
-            await api(route+'/payment/verify','POST',{decision:decision.value,note:note.value.trim()});
+            const payer=Object.fromEntries(Object.entries(payerFields).filter(([,field])=>!field.disabled).map(([key,field])=>[key,field.value.trim()]));
+            await api(route+'/payment/verify','POST',{decision:decision.value,note:note.value.trim(),reference:reference.disabled?'':reference.value.trim(),...payer});
             await refresh();
           });
         };
@@ -144,6 +195,102 @@ function adminOrderDetails(row,details,refresh) {
     } catch(error){el('p',error.message,content);}
     finally{loading=false;}
   };
+}
+
+async function deliveryAssignment(order, route, parent, refresh) {
+  const section=el('div','',parent);
+  try {
+    const staff=await api('/admin/delivery-executives');
+    if(!section.isConnected)return;
+    if(!staff.length){
+      el('p','Create a delivery executive account before assigning orders.',section);
+      btn('Manage delivery executives',deliveryExecutiveAdmin,section);
+      return;
+    }
+    const form=el('form','',section);
+    const executive=el('select','',el('label','Delivery executive',form));
+    el('option','Select an executive',executive).value='';
+    for(const person of staff) el('option',person.name,executive).value=person.id;
+    executive.required=true;
+    executive.value=order.delivery_executive_id||'';
+    const save=el('button',order.delivery_executive_id?'Update assignment':'Assign order',form);
+    save.type='submit';
+    form.onsubmit=event=>{
+      event.preventDefault();
+      run(async()=>{
+        save.disabled=true;
+        try {
+          await api(route+'/delivery-executive','PUT',{executive_id:Number(executive.value)});
+          await refresh();
+          $('message').textContent='Delivery executive assigned.';
+        } finally { save.disabled=false; }
+      });
+    };
+  } catch(error) {
+    el('p',error.message,section);
+  }
+}
+
+async function deliveryExecutiveAdmin() {
+  clear('Delivery executives','Delivery executives');
+  const view=el('div','');
+  el('h3','Available delivery executives',view);
+  const staff=await api('/admin/delivery-executives');
+  if(!view.isConnected)return;
+  if(!staff.length) {
+    el('p','No delivery executives yet.',view);
+  } else {
+    const wrap=el('div','',view);
+    wrap.className='record-table';
+    const table=el('table','',wrap);
+    const head=el('tr','',el('thead','',table));
+    for(const label of ['Full name','Username']) el('th',label,head).scope='col';
+    const body=el('tbody','',table);
+    staff.forEach((person,index)=>{
+      const row=el('tr','',body);
+      if(index%2===0) row.className='record-row-odd';
+      el('td',person.name,row);
+      el('td',person.username||'—',row);
+    });
+  }
+  const open=btn('Create new account',()=>{
+    create.hidden=false;
+    open.setAttribute('aria-expanded','true');
+    create.elements.name.focus();
+  },view);
+  open.setAttribute('aria-expanded','false');
+  open.setAttribute('aria-controls','delivery-executive-create');
+  const create=form([['name','text'],['username','text'],['email','email'],['password','password']],async values=>{
+    save.disabled=true;
+    try {
+      await api('/admin/delivery-executives','POST',values);
+      await deliveryExecutiveAdmin();
+      $('message').textContent='Delivery executive account created.';
+    } finally {
+      save.disabled=false;
+    }
+  },view);
+  create.id='delivery-executive-create';
+  create.hidden=true;
+  create.elements.name.placeholder='Full name';
+  create.elements.name.setAttribute('aria-label','Full name');
+  create.elements.username.placeholder='Username';
+  create.elements.username.maxLength=32;
+  create.elements.username.setAttribute('aria-label','Username');
+  create.elements.email.required=false;
+  create.elements.email.placeholder='Email (optional)';
+  create.elements.email.setAttribute('aria-label','Login email');
+  create.elements.password.placeholder='6–15 digit password';
+  create.elements.password.setAttribute('aria-label','Initial password');
+  Object.assign(create.elements.password,{autocomplete:'new-password',minLength:6,maxLength:15,inputMode:'numeric',pattern:'[0-9]{6,15}'});
+  const save=create.querySelector('button[type=submit]')||create.querySelector('button');
+  save.textContent='Create delivery account';
+  btn('Cancel',()=>{
+    create.reset();
+    create.hidden=true;
+    open.setAttribute('aria-expanded','false');
+    open.focus();
+  },create);
 }
 
 function confirmInventoryDelete(name) {
@@ -170,9 +317,6 @@ function inventoryStockDot(row, parent) {
 function inventoryActions(row, cell, reload) {
   const actions=el('div','',cell);
   actions.className='inventory-row-actions';
-  const details=el('div','',cell);
-  details.hidden=true;
-  displayDetails(row,details);
   function action(symbol, title, fn) {
     const control=btn(symbol,fn,actions);
     control.className='inventory-row-icon';
@@ -180,11 +324,6 @@ function inventoryActions(row, cell, reload) {
     control.title=title;
     return control;
   }
-  const view=action('👁','View',()=>{
-    details.hidden=!details.hidden;
-    view.setAttribute('aria-expanded',String(!details.hidden));
-  });
-  view.setAttribute('aria-expanded','false');
   action('✎','Edit',()=>productForm(row,reload));
   if(row.active===false) {
     action('↻','Restore',async()=>{await api('/admin/products/'+row.product_id+'/activate','POST');await reload();});
@@ -260,6 +399,9 @@ async function recordList(title,path,page=1,search='',customer=null,openCustomer
   if(customer) params.set('user_id',customer.id);
   if(drill || customer) stepBack(drill ? drill.back : customer.back,drill ? drill.backLabel : 'Customers');
   const reload=(nextPage=page,nextSearch=search,nextInactive=inactive)=>recordList(title,path,nextPage,nextSearch,customer,null,nextInactive,drill);
+  if(title==='Admin orders' && !customer && !drill) {
+    el('a','Download orders CSV',view).href='/api/admin/reports/orders.csv';
+  }
   if(title==='Inventory') {
     params.set(inactive?'inactive_only':'active_only','true');
     if(!drill) {
@@ -305,29 +447,51 @@ async function recordList(title,path,page=1,search='',customer=null,openCustomer
       stock.setAttribute('aria-label','Stock level');
     }
     for(const key of columns) el('th',title==='Customers' && key==='email'?'Login email':fieldLabel(key),head).scope='col';
-    el('th',title==='Inventory'?'Actions':'Details',head).scope='col';
+    if(title==='Inventory') el('th','Actions',head).scope='col';
     const body=el('tbody','',table);
-    for(const row of rows) {
+    rows.forEach((row,index)=>{
       const tr=el('tr','',body);
+      tr.className=index%2===0?'record-row record-row-odd':'record-row';
       if(title==='Inventory') inventoryStockDot(row,tr);
-      for(const key of columns) el('td',displayValue(key,row[key]),tr);
-      const cell=el('td','',tr);
-      if(title==='Inventory') {
-        inventoryActions(row,cell,()=>reload());
-        continue;
+      const [first,...rest]=columns;
+      const firstCell=el('td','',tr);
+      for(const key of rest) el('td',displayValue(key,row[key]),tr);
+      if(title==='Inventory') inventoryActions(row,el('td','',tr),()=>reload());
+      const detailRow=el('tr','',body);
+      detailRow.className='record-detail-row';
+      detailRow.hidden=true;
+      const detailCell=el('td','',detailRow);
+      detailCell.colSpan=head.cells.length;
+      const details=el('div','',detailCell);
+      details.className='record-detail-panel';
+      details.id='admin-record-details-'+index;
+      let loadDetails;
+      async function toggle() {
+        detailRow.hidden=!detailRow.hidden;
+        control.setAttribute('aria-expanded',String(!detailRow.hidden));
+        if(!detailRow.hidden) await loadDetails?.();
       }
-      const details=el('details','',cell);
-      el('summary','View',details);
-      if (title==='Customers') {
-        customerDetails(row,details,()=>recordList(title,path,page,search,null,row.id,false,drill));
-        if (row.id===openCustomerId) {
-          details.open=true;
-          details.querySelector('summary').focus();
+      const label=displayValue(first,row[first]);
+      const control=btn(label,toggle,firstCell);
+      control.className='record-row-toggle';
+      control.setAttribute('aria-label','Toggle details for '+label);
+      control.setAttribute('aria-controls',details.id);
+      control.setAttribute('aria-expanded','false');
+      tr.onclick=event=>{
+        if(!event.target.closest('button, a, input, select, textarea, label')) run(toggle);
+      };
+      if(title==='Customers') {
+        loadDetails=customerDetails(row,details,()=>recordList(title,path,page,search,null,row.id,false,drill),tr);
+        if(row.id===openCustomerId) {
+          void toggle();
+          control.focus();
         }
       } else if(title==='Admin orders') {
-        adminOrderDetails(row,details,()=>reload());
-      } else displayDetails(row,details);
-    }
+        loadDetails=adminOrderDetails(row,details,()=>reload());
+      } else {
+        displayDetails(row,details);
+      }
+    });
   }
   const nav=el('div','',view);nav.className='page-controls';
   btn('Previous',()=>reload(page-1),nav).disabled=page===1;

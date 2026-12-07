@@ -1,6 +1,8 @@
 package controllers
 
 import (
+ "errors"
+ mysql "github.com/go-sql-driver/mysql"
 	"github.com/SamyakNaranje/E-Commerce-Application/models"
 	"github.com/SamyakNaranje/E-Commerce-Application/services"
 	"github.com/gin-gonic/gin"
@@ -79,6 +81,11 @@ func (a Auth) UpdateProfile(c *gin.Context) {
 		updates["profile_photo"] = photo
 	}
 	if err := a.Service.DB.WithContext(c.Request.Context()).Model(&user).Updates(updates).Error; err != nil {
+      var duplicate *mysql.MySQLError
+      if errors.As(err,&duplicate) && duplicate.Number==1062 && input.Phone!="" {
+        c.JSON(http.StatusConflict, gin.H{"error":"This mobile number is already linked to another account."})
+        return
+      }
 		catalogError(c, err)
 		return
 	}
