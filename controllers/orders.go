@@ -36,24 +36,6 @@ func (h Orders) list(c *gin.Context,admin bool){
   q=q.Preload("User",func(db *gorm.DB)*gorm.DB{return db.Select("id","name","email")})
  }
  if e:=q.Preload("Items").Order("id DESC").Limit(20).Offset((page-1)*20).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return}
- if admin {
-  type adminOrder struct {
-   models.Order
-   CustomerName string `json:"customer_name"`
-   CustomerEmail *string `json:"customer_email"`
-  }
-  result:=make([]adminOrder,0,len(rows))
-  for _,row:=range rows {
-   result=append(result,adminOrder{Order:row,CustomerName:row.User.Name,CustomerEmail:row.User.Email})
-  }
-  c.JSON(200,gin.H{"items":result,"total":total,"page":page})
-  return
- }
- type customerOrder struct {
-  models.Order
-  CanCancel bool `json:"can_cancel"`
-  CanInvoice bool `json:"can_invoice"`
- }
  ids:=make([]uint64,0,len(rows))
  for _,row:=range rows {ids=append(ids,row.ID)}
  statuses:=map[uint64]string{}
@@ -62,10 +44,30 @@ func (h Orders) list(c *gin.Context,admin bool){
   if err:=h.DB.WithContext(c.Request.Context()).Select("order_id","status").Where("order_id IN ?",ids).Find(&payments).Error;err!=nil{catalogError(c,err);return}
   for _,payment:=range payments {statuses[payment.OrderID]=payment.Status}
  }
+ if admin {
+  type adminOrder struct {
+   models.Order
+   PaymentStatus string `json:"payment_status"`
+   CustomerName string `json:"customer_name"`
+   CustomerEmail *string `json:"customer_email"`
+  }
+  result:=make([]adminOrder,0,len(rows))
+  for _,row:=range rows {
+   result=append(result,adminOrder{Order:row,PaymentStatus:statuses[row.ID],CustomerName:row.User.Name,CustomerEmail:row.User.Email})
+  }
+  c.JSON(200,gin.H{"items":result,"total":total,"page":page})
+  return
+ }
+ type customerOrder struct {
+  models.Order
+  PaymentStatus string `json:"payment_status"`
+  CanCancel bool `json:"can_cancel"`
+  CanInvoice bool `json:"can_invoice"`
+ }
  result:=make([]customerOrder,0,len(rows))
  for _,row:=range rows {
   status:=statuses[row.ID]
-  result=append(result,customerOrder{Order:row,CanCancel:allowedOrderTransition(row.Status,"cancelled","",status,false),CanInvoice:status=="paid"})
+  result=append(result,customerOrder{Order:row,PaymentStatus:status,CanCancel:allowedOrderTransition(row.Status,"cancelled","",status,false),CanInvoice:status=="paid"})
  }
  c.JSON(200,gin.H{"items":result,"total":total,"page":page})
 }
@@ -99,20 +101,23 @@ func(h Orders) detail(c *gin.Context,admin bool){
 }
 func(h Orders) Detail(c *gin.Context){h.detail(c,false)}
 func(h Orders) AdminDetail(c *gin.Context){h.detail(c,true)}
-func(h Orders) transition(c *gin.Context,next string,admin bool){
+func(h Orders) transition(c *gin.Context,next,actor string){
+ admin:=actor=="admin"
+ executive:=actor=="delivery_executive"
  err:=h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB)error{
  var o models.Order
  q:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("id = ?",c.Param("id"))
- if !admin {q=q.Where("user_id = ?",shoppingUser(c))}
+ if executive {q=q.Where("delivery_executive_id = ? AND fulfillment = ?",shoppingUser(c),"delivery")} else if !admin {q=q.Where("user_id = ?",shoppingUser(c))}
  if e:=q.First(&o).Error;e!=nil{return e}
 
+ if admin && o.Fulfillment=="delivery" && (next=="shipped" || next=="delivered"){return errOrderState}
  if o.Status==next{return nil}
  var p models.Payment
  if e:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).Where("order_id = ?",o.ID).First(&p).Error;e!=nil{return e}
  pickupCollection:=o.Fulfillment=="pickup" && o.Status=="packed" && next=="delivered"
  fromState:=o.Status
  if pickupCollection {fromState="shipped"}
- if (o.Fulfillment=="pickup" && next=="shipped") || !allowedOrderTransition(fromState,next,p.Method,p.Status,admin){return errOrderState}
+ if (o.Fulfillment=="pickup" && next=="shipped") || !allowedOrderTransition(fromState,next,p.Method,p.Status,admin || executive){return errOrderState}
  switch next{
  case "cancelled":
  if (o.Status!="pending" && o.Status!="confirmed") || p.Status!="pending"{return errOrderState}
@@ -144,11 +149,17 @@ func(h Orders) transition(c *gin.Context,next string,admin bool){
  if errors.Is(err,errOrderState){c.JSON(409,gin.H{"error":"This order cannot be moved to that status."});return}
  if err!=nil{catalogError(c,err);return};c.JSON(200,gin.H{"status":next})
 }
-func(h Orders) Cancel(c *gin.Context){h.transition(c,"cancelled",false)}
+func(h Orders) Cancel(c *gin.Context){h.transition(c,"cancelled","customer")}
 func(h Orders) AdminStatus(c *gin.Context){
  var in struct{Status string `json:"status" binding:"required,oneof=confirmed packed shipped delivered cancelled"`}
  if c.ShouldBindJSON(&in)!=nil{c.JSON(400,gin.H{"error":"invalid status"});return}
- h.transition(c,in.Status,true)
+ h.transition(c,in.Status,"admin")
+}
+
+func(h Orders) ExecutiveStatus(c *gin.Context){
+ var in struct{Status string `json:"status" binding:"required,oneof=shipped delivered"`}
+ if c.ShouldBindJSON(&in)!=nil{c.JSON(400,gin.H{"error":"Choose dispatch or delivered."});return}
+ h.transition(c,in.Status,"delivery_executive")
 }
 
 func allowedOrderTransition(current,next,method,payment string,admin bool)bool{

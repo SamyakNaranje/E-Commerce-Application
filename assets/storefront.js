@@ -296,8 +296,8 @@ async function load(){
   sessionTracker.observe(session);
   if (session.ok) {
     const account=await session.json();
-    if(account.role==='delivery_executive'){
-      location.replace('/delivery-executive');
+    if(account.role==='admin' || account.role==='delivery_executive'){
+      location.replace(account.role==='admin' ? '/admin' : '/delivery-executive');
       return;
     }
     shopper=account;

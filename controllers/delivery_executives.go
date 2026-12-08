@@ -38,12 +38,12 @@ func (h Orders) CreateDeliveryExecutive(c *gin.Context) {
 		Password string `json:"password" binding:"required,max=72"`
 	}
 	if c.ShouldBindJSON(&in) != nil {
-		c.JSON(400, gin.H{"error": "Enter the executive’s name, username and a password with 6 to 15 digits."})
+		c.JSON(400, gin.H{"error": "Enter the executive’s name, username and a password of 6 to 15 characters from A–Z, a–z, 0–9 and @ # $ % & !."})
 		return
 	}
 	auth := services.Auth{DB: h.DB.WithContext(c.Request.Context())}
 	if err := auth.RegisterDeliveryExecutive(in.Name, in.Email, in.Username, in.Password); err != nil {
-		if errors.Is(err, services.ErrPasswordDigits) {
+		if errors.Is(err, services.ErrPasswordFormat) {
 			c.JSON(400, gin.H{"error": err.Error()})
 			return
 		}

@@ -60,9 +60,10 @@ func TestCheckoutLifecycle(t *testing.T) {
 		}
 		return w
 	}
-	credentials := fmt.Sprintf(`{"email":%q,"password":"041927","name":"Checkout test"}`, email)
-	call("POST", "/api/auth/register", strings.Replace(credentials, "041927", "12345", 1), 400)
-	call("POST", "/api/auth/register", strings.Replace(credentials, "041927", "12345x", 1), 400)
+	credentials := fmt.Sprintf(`{"email":%q,"password":"aB@9!7","name":"Checkout test"}`, email)
+	call("POST", "/api/auth/register", strings.Replace(credentials, "aB@9!7", "12345", 1), 400)
+	call("POST", "/api/auth/register", strings.Replace(credentials, "aB@9!7", "12345*", 1), 400)
+	call("POST", "/api/auth/register", strings.Replace(credentials, "aB@9!7", "04@ 97", 1), 400)
 	call("POST", "/api/auth/register", credentials, 201)
 	w := call("POST", "/api/auth/login", credentials, 200)
 	cs := w.Result().Cookies()
@@ -173,6 +174,9 @@ func TestCheckoutLifecycle(t *testing.T) {
 		t.Fatal("missing admin cookie")
 	}
 	adminCookie := cs[0].Name + "=" + cs[0].Value
+	cookie = adminCookie
+	if got:=call("GET","/?checkout=1","",302).Header().Get("Location");got!="/admin"{t.Fatalf("admin storefront redirect: %q",got)}
+	cookie = customerCookie
 	call("POST", fmt.Sprintf("/api/admin/orders/%d/payment/verify", paidOrder.ID), `{"decision":"approve","note":"Test verification"}`, 403)
 	call("POST", "/api/admin/administrators", adminCredentials, 403)
 	cookie = adminCookie
@@ -217,7 +221,7 @@ func TestCheckoutLifecycle(t *testing.T) {
 	call("PUT", adminPath+"/delivery-executive", assignment, 204)
 	executivePath := fmt.Sprintf("/api/delivery-executive/orders/%d/status", paidOrder.ID)
 	cookie = customerCookie
-	call("PUT", executivePath, `{"status":"shipped"}`, 404)
+	call("PUT", executivePath, `{"status":"shipped"}`, 403)
 	cookie = ""
 	w = call("POST", "/api/auth/login", fmt.Sprintf(`{"email":%q,"password":"041927"}`, strings.ToUpper(executiveUsername)), 200)
 	cs = w.Result().Cookies()
@@ -232,11 +236,13 @@ func TestCheckoutLifecycle(t *testing.T) {
 	if !strings.Contains(w.Body.String(), fmt.Sprintf(`"id":%d`, paidOrder.ID)) || strings.Contains(w.Body.String(), "payment_reference") {
 		t.Fatalf("unexpected delivery queue: %s", w.Body)
 	}
-	call("PUT", executivePath, `{"status":"shipped"}`, 404)
+	call("PUT", executivePath, `{"status":"confirmed"}`, 400)
 	call("PUT", adminPath+"/status", `{"status":"shipped"}`, 403)
 	cookie = adminCookie
-	call("PUT", adminPath+"/status", `{"status":"shipped"}`, 200)
-	call("PUT", adminPath+"/status", `{"status":"delivered"}`, 200)
+	call("PUT", adminPath+"/status", `{"status":"shipped"}`, 409)
+	cookie = executiveCookie
+	call("PUT", executivePath, `{"status":"shipped"}`, 200)
+	call("PUT", executivePath, `{"status":"delivered"}`, 200)
 	cookie = customerCookie
 	w = call("GET", orderPath, "", 200)
 	if !strings.Contains(w.Body.String(), `"Status":"delivered"`) {
@@ -428,6 +434,7 @@ func TestCheckoutLifecycle(t *testing.T) {
 	call("PUT", cashPath+"/cash-payment", "", 403)
 	cookie = executiveCookie
 	call("PUT", cashPath+"/cash-payment", "", 404)
+	call("PUT", cashPath+"/status", `{"status":"shipped"}`, 404)
 	call("PUT", fmt.Sprintf("/api/delivery-executive/orders/%d/cash-payment", paidOrder.ID), "", 409)
 	cookie = adminCookie
 	call("PUT", cashAdmin+"/status", `{"status":"confirmed"}`, 200)
@@ -435,9 +442,8 @@ func TestCheckoutLifecycle(t *testing.T) {
 	call("PUT", cashAdmin+"/delivery-executive", assignment, 204)
 	cookie = executiveCookie
 	call("PUT", cashPath+"/cash-payment", "", 409)
-	cookie = adminCookie
-	call("PUT", cashAdmin+"/status", `{"status":"shipped"}`, 200)
-	call("PUT", cashAdmin+"/status", `{"status":"delivered"}`, 409)
+	call("PUT", cashPath+"/status", `{"status":"shipped"}`, 200)
+	call("PUT", cashPath+"/status", `{"status":"delivered"}`, 409)
 	cookie = executiveCookie
 	call("PUT", cashPath+"/cash-payment", "", 200)
 	call("PUT", cashPath+"/cash-payment", "", 200)
@@ -464,7 +470,8 @@ func TestCheckoutLifecycle(t *testing.T) {
 	}
 	cookie = adminCookie
 	call("PUT", cashAdmin+"/cash-payment", `{"status":"paid"}`, 200)
-	call("PUT", cashAdmin+"/status", `{"status":"delivered"}`, 200)
+	cookie = executiveCookie
+	call("PUT", cashPath+"/status", `{"status":"delivered"}`, 200)
 	cookie = customerCookie
 	cashReceipt := call("GET", fmt.Sprintf("/api/orders/%d/payment", cashOrder.ID), "", 200)
 	if !strings.Contains(cashReceipt.Body.String(), `"Status":"paid"`) {

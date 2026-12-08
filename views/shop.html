@@ -39,8 +39,8 @@
             <p class="register-contact-note">Enter an email address or mobile number. You can add both.</p>
             <label for="register-email">Email address</label>
             <input id="register-email" name="email" type="email" autocomplete="email">
-            <label for="register-password">6–15 digit password</label>
-            <input id="register-password" name="password" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{6,15}" minlength="6" maxlength="15" required>
+            <label for="register-password">Password (6–15 characters: A–Z, a–z, 0–9, @ # $ % & !)</label>
+            <input id="register-password" name="password" type="password" autocomplete="new-password" pattern="[A-Za-z0-9@#$%&!]{6,15}" minlength="6" maxlength="15" required>
             <label for="register-phone">Mobile number</label>
             <input id="register-phone" name="phone" type="tel" autocomplete="tel-national" pattern="[6-9][0-9]{9}" maxlength="10">
             <label for="register-type">Customer type</label>
@@ -67,8 +67,8 @@
           </form>
           <form id="confirm-reset" hidden>
             <label for="reset-password">New password</label>
-            <input id="reset-password" name="password" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]{6,15}" minlength="6" maxlength="15" required>
-            <p>Use 6 to 15 digits (0–9).</p>
+            <input id="reset-password" name="password" type="password" autocomplete="new-password" pattern="[A-Za-z0-9@#$%&!]{6,15}" minlength="6" maxlength="15" required>
+            <p>Use 6 to 15 characters from A–Z, a–z, 0–9 and @ # $ % & !.</p>
             <button type="submit">Save password</button>
           </form>
           <p id="recovery-status" role="status"></p>

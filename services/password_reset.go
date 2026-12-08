@@ -29,7 +29,7 @@ import (
 var (
 	ErrResetUnavailable  = errors.New("Password recovery is unavailable for this contact method.")
 	ErrResetInvalid      = errors.New("This reset link is invalid or expired. Request a new link.")
-	ErrResetWeakPassword = ErrPasswordDigits
+	ErrResetWeakPassword = ErrPasswordFormat
 )
 
 func resetDigest(token string) string {

@@ -81,6 +81,7 @@ func Register(r *gin.Engine, db *gorm.DB) {
  admin.PUT("/orders/:id/cash-payment",orders.AdminCashPayment)
  executive:=r.Group("/api/delivery-executive",middleware.Authenticate(a),middleware.DeliveryExecutive)
  executive.GET("/orders",orders.ExecutiveOrders)
+ executive.PUT("/orders/:id/status",orders.ExecutiveStatus)
  executive.PUT("/orders/:id/cash-payment",orders.ExecutiveCashPayment)
  delivery:=controllers.Delivery{DB:db}
  customer.GET("/orders/:id/shipment",delivery.Shipment)
@@ -136,7 +137,7 @@ func Register(r *gin.Engine, db *gorm.DB) {
  admin.POST("/products/:id/activate",catalog.Activate)
  admin.POST("/categories",catalog.CreateCategory)
  admin.PUT("/categories/:id",catalog.UpdateCategory)
- registerPages(r)
+ registerPages(r,a)
  r.StaticFile("/assets/qrcode.js","assets/qrcode.js")
  r.StaticFile("/assets/upi-payment.js","assets/upi-payment.js")
  r.StaticFile("/assets/profile.js","assets/profile.js")

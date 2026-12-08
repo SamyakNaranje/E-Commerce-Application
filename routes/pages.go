@@ -6,12 +6,13 @@ import (
 	"os"
 	"regexp"
 
+	"github.com/SamyakNaranje/E-Commerce-Application/services"
 	"github.com/gin-gonic/gin"
 )
 
 var validRevision = regexp.MustCompile("^[a-f0-9]{32}$")
 
-func registerPages(r *gin.Engine) {
+func registerPages(r *gin.Engine, auth services.Auth) {
 	stamp := os.Getenv("SHOP_DEV_STAMP")
 	dev := stamp != "" && os.Getenv("APP_ENV") != "production"
 	if dev {
@@ -50,7 +51,23 @@ func registerPages(r *gin.Engine) {
 			c.Data(http.StatusOK, "text/html; charset=utf-8", bytes.Replace(html, []byte("</body>"), []byte(script+"</body>"), 1))
 		}
 	}
-	r.GET("/", page("views/live-storefront.html"))
+	storefront := page("views/live-storefront.html")
+	r.GET("/", func(c *gin.Context) {
+		c.Header("Cache-Control", "private, no-store")
+		if token, err := c.Cookie("session"); err == nil {
+			if user, _, err := auth.Verify(token); err == nil {
+				switch user.Role {
+				case "admin":
+					c.Redirect(http.StatusFound, "/admin")
+					return
+				case "delivery_executive":
+					c.Redirect(http.StatusFound, "/delivery-executive")
+					return
+				}
+			}
+		}
+		storefront(c)
+	})
 	r.GET("/admin/login", func(c *gin.Context) { c.Redirect(http.StatusFound, "/login") })
 	for _, path := range []string{"/account", "/login", "/admin", "/delivery-executive"} {
 		r.GET(path, page("views/shop.html"))

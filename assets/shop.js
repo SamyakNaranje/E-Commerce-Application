@@ -379,7 +379,7 @@ async function init() {
   const isExecutive = user.role === 'delivery_executive';
   const isCustomer = !isAdmin && !isExecutive;
   const home = isAdmin ? '/admin' : isExecutive ? '/delivery-executive' : '/account';
-  document.querySelector('.account-header a').hidden=isExecutive;
+  document.querySelector('.account-header a').hidden=isAdmin || isExecutive;
   if (isCustomer && resumeCheckout) {
     location.replace('/?checkout=1');
     return;
@@ -412,20 +412,30 @@ async function executiveOrders(page=1) {
     const paid=order.payment_status==='paid';
     let paymentLabel=paid?'✓ Payment done':'Payment '+order.payment_status;
     if(order.cash_due) {
-      paymentLabel=order.status==='shipped'&&!order.can_mark_payment?'Payment pending · Admin review':'Payment pending · Cash to collect: '+money(order.amount_paise);
+      paymentLabel=['shipped','delivered'].includes(order.status)&&!order.can_mark_payment?'Payment pending · Admin review':'Payment pending · Cash to collect: '+money(order.amount_paise);
     }
     const paymentState=el('p',paymentLabel,card);
     paymentState.className='delivery-payment-badge'+(paid?' is-paid':'');
-    if(order.can_mark_payment) {
-      const cashButton=btn('Mark payment done',async()=>{
-        if(!confirm('Confirm receipt of '+money(order.amount_paise)+' in cash?'))return;
-        cashButton.disabled=true;
+    const action=(label,change,question)=>{
+      const button=btn(label,async()=>{
+        if(question&&!confirm(question))return;
+        button.disabled=true;
         try {
-          await api('/delivery-executive/orders/'+order.id+'/cash-payment','PUT');
-          await executiveOrders(page);
-        } finally { cashButton.disabled=false; }
+          await change();
+          if(view.isConnected)await executiveOrders(page);
+        } finally {if(button.isConnected)button.disabled=false;}
       },card);
-    }
+      return button;
+    };
+    const route='/delivery-executive/orders/'+order.id;
+    if(order.status==='packed')
+      action('Mark dispatched',()=>api(route+'/status','PUT',{status:'shipped'}));
+    if(order.can_mark_payment)
+      action('Mark payment done',()=>api(route+'/cash-payment','PUT'),'Confirm receipt of '+money(order.amount_paise)+' in cash?');
+    else if(paid)
+      btn('Payment done',()=>{},card).disabled=true;
+    if(order.status==='shipped'&&(paid||order.amount_paise===0))
+      action('Mark delivered',()=>api(route+'/status','PUT',{status:'delivered'}),'Confirm delivery of order #'+order.id+'?');
   }
   const nav=el('div','',view);
   nav.className='page-controls';
@@ -480,7 +490,7 @@ function adminActions(){clear('Manage shop');
    createAdmin.reset();
    $('message').textContent='Admin account created.';
  },staff);
- Object.assign(createAdmin.elements.password,{placeholder:'6–15 digit password',minLength:6,maxLength:15,inputMode:'numeric',pattern:'[0-9]{6,15}',autocomplete:'new-password'});
+ Object.assign(createAdmin.elements.password,{placeholder:'Password (6–15 characters: A–Z, a–z, 0–9, @ # $ % & !)',minLength:6,maxLength:15,pattern:"[A-Za-z0-9@#$%&!]{6,15}",autocomplete:'new-password'});
  createAdmin.querySelector('button').textContent='Create admin account';
  const action=(title,fields,fn)=>{const a=el('article','');el('h3',title,a);form(fields,async v=>{await fn(v);$('message').textContent='Saved successfully'},a)};
  action('Add product image',[['id','number'],['url','url']],v=>api('/admin/products/'+v.id+'/images','POST',{url:v.url}));

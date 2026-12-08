@@ -26,18 +26,18 @@ func (a Auth) Register(c *gin.Context){
  if c.ShouldBindJSON(&in)!=nil {c.JSON(400,gin.H{"error":"Invalid registration details."});return}
  if strings.TrimSpace(in.Email)=="" && strings.TrimSpace(in.Phone)=="" {c.JSON(400,gin.H{"error":"Enter an email address or mobile number."});return}
  err:=a.Service.Register(in.Name,in.Email,in.Password,in.ProfileAvatar,in.Phone,in.CustomerType)
- if errors.Is(err,services.ErrPasswordDigits){c.JSON(400,gin.H{"error":err.Error()});return}
+ if errors.Is(err,services.ErrPasswordFormat){c.JSON(400,gin.H{"error":err.Error()});return}
  if err!=nil {c.JSON(400,gin.H{"error":"Registration failed. Check your name and contact details."});return}
  c.JSON(201,gin.H{"message":"registered"})
 }
 func (a Auth) CreateAdministrator(c *gin.Context) {
  var in credentials
  if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Email)=="" {
-  c.JSON(400,gin.H{"error":"Enter the administrator’s name, email and a password with 6 to 15 digits."})
+  c.JSON(400,gin.H{"error":"Enter the administrator’s name, email and a password of 6 to 15 characters from A–Z, a–z, 0–9 and @ # $ % & !."})
   return
  }
  err:=a.Service.RegisterAdministrator(in.Name,in.Email,in.Password)
- if errors.Is(err,services.ErrPasswordDigits){c.JSON(400,gin.H{"error":err.Error()});return}
+ if errors.Is(err,services.ErrPasswordFormat){c.JSON(400,gin.H{"error":err.Error()});return}
  var sqlErr *driver.MySQLError
  if errors.As(err,&sqlErr) {
   if sqlErr.Number==1062 {c.JSON(409,gin.H{"error":"This email is already registered."});return}

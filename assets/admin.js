@@ -45,7 +45,7 @@ const recordFields = {
   Inventory: ['name','sku','category','price_paise','quantity','status','expiry_date'],
   Customers: ['name','email','phone','customer_type','wholesale_approved','active','created_at'],
   Payments: ['id','OrderID','Method','AmountPaise','Status','Reference','updated_at'],
-  'Admin orders': ['id','customer_name','Fulfillment','Status','TotalPaise','DeliveryAddress','created_at'],
+  'Admin orders': ['id','customer_name','Fulfillment','Status','payment_status','TotalPaise','DeliveryAddress','created_at'],
   Sales: ['day','orders','gross_paise'],
   'Order margins': ['order_id','merchandise_paise','cost_paise','margin_paise'],
   'Admin returns': ['id','OrderItemID','Reason','Status','AdminNote','created_at'],
@@ -132,10 +132,6 @@ function adminOrderDetails(row,details,refresh) {
       if(order.Fulfillment==='delivery'&&(order.Status==='packed'||(order.Status==='shipped'&&!order.delivery_executive_id))) {
         await deliveryAssignment(order,route,actions,refresh);
       }
-      if(order.Fulfillment==='delivery'&&order.Status==='packed'&&order.delivery_executive_id)
-        status('Mark dispatched','shipped');
-      if(order.Fulfillment==='delivery'&&order.Status==='shipped'&&(payment.Status==='paid'||payment.AmountPaise===0))
-        status('Mark delivered','delivered');
       if(order.Fulfillment==='delivery'&&['shipped','delivered'].includes(order.Status)&&payment.Method==='cod'&&payment.AmountPaise>0&&['paid','pending'].includes(payment.Status)) {
         const next=payment.Status==='paid'?'pending':'paid';
         const label=next==='pending'?'Reopen cash payment':'Confirm cash payment';
@@ -280,9 +276,9 @@ async function deliveryExecutiveAdmin() {
   create.elements.email.required=false;
   create.elements.email.placeholder='Email (optional)';
   create.elements.email.setAttribute('aria-label','Login email');
-  create.elements.password.placeholder='6–15 digit password';
+  create.elements.password.placeholder='Password (6–15 characters: A–Z, a–z, 0–9, @ # $ % & !)';
   create.elements.password.setAttribute('aria-label','Initial password');
-  Object.assign(create.elements.password,{autocomplete:'new-password',minLength:6,maxLength:15,inputMode:'numeric',pattern:'[0-9]{6,15}'});
+  Object.assign(create.elements.password,{autocomplete:'new-password',minLength:6,maxLength:15,pattern:"[A-Za-z0-9@#$%&!]{6,15}"});
   const save=create.querySelector('button[type=submit]')||create.querySelector('button');
   save.textContent='Create delivery account';
   btn('Cancel',()=>{
@@ -455,7 +451,7 @@ async function recordList(title,path,page=1,search='',customer=null,openCustomer
       if(title==='Inventory') inventoryStockDot(row,tr);
       const [first,...rest]=columns;
       const firstCell=el('td','',tr);
-      for(const key of rest) el('td',displayValue(key,row[key]),tr);
+      for(const key of rest) el('td',title==='Admin orders'&&key==='Status'?orderStatusLabel(row.Status,row.Fulfillment):displayValue(key,row[key]),tr);
       if(title==='Inventory') inventoryActions(row,el('td','',tr),()=>reload());
       const detailRow=el('tr','',body);
       detailRow.className='record-detail-row';

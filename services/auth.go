@@ -23,7 +23,7 @@ var ErrSessionInactive = errors.New("session expired due to inactivity")
 var ErrAccountNotRegistered = errors.New("account is not registered")
 var ErrInvalidLoginIdentifier = errors.New("invalid login identifier")
 var ErrInvalidCredentials = errors.New("invalid credentials")
-var ErrPasswordDigits = errors.New("Password must contain 6 to 15 digits.")
+var ErrPasswordFormat = errors.New("Use 6 to 15 characters from A–Z, a–z, 0–9 and @ # $ % & !.")
 
 type Claims struct {
  UserID uint64 `json:"uid"`
@@ -37,7 +37,7 @@ func secret() ([]byte,error) {
  if len(s)<32 { return nil,errors.New("JWT_SECRET must be at least 32 bytes") }
  return []byte(s),nil
 }
-var passwordPattern=regexp.MustCompile("^[0-9]{6,15}$")
+var passwordPattern=regexp.MustCompile("^[A-Za-z0-9@#$%&!]{6,15}$")
 
 func validNewPassword(password string)bool{
  return passwordPattern.MatchString(password)
@@ -77,7 +77,7 @@ func (a Auth) register(name,email,password,avatar,phone,customerType,role,userna
  email=strings.ToLower(strings.TrimSpace(email))
  name=strings.TrimSpace(name)
  if (email=="" && phone=="" && username=="") || len(name)==0 || len(name)>120 {return errors.New("invalid registration")}
- if !validNewPassword(password) {return ErrPasswordDigits}
+ if !validNewPassword(password) {return ErrPasswordFormat}
  if email!="" && !validEmail(email) {return errors.New("invalid email address")}
  hash,err:=bcrypt.GenerateFromPassword([]byte(password),bcrypt.DefaultCost)
  if err!=nil{return err}
@@ -156,7 +156,7 @@ func (claims *Claims) RefreshActivity(role string) (string,int,error) {
 }
 
 func (a Auth) ChangePassword(userID uint64, current, next string) error {
- if !validNewPassword(next) {return ErrPasswordDigits}
+ if !validNewPassword(next) {return ErrPasswordFormat}
  if current==next || len(current)>72 {
   return errors.New("Choose a different password.")
  }
