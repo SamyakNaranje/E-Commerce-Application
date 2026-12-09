@@ -12,21 +12,27 @@ import (
 type Shopping struct { DB *gorm.DB }
 func shoppingUser(c *gin.Context) uint64 {return c.MustGet("user").(models.User).ID}
 func (h Shopping) Cart(c *gin.Context){
+ items,total,err:=cartTotals(h.DB.WithContext(c.Request.Context()),c.MustGet("user").(models.User))
+ if err!=nil{catalogError(c,err);return}
+ c.JSON(200,gin.H{"items":items,"available_total_paise":total})
+}
+
+func cartTotals(db *gorm.DB,user models.User)([]gin.H,int64,error){
  rows:=[]models.CartItem{}
- if err:=h.DB.WithContext(c.Request.Context()).Preload("Product").Where("user_id = ?",shoppingUser(c)).Order("id").Find(&rows).Error;err!=nil{catalogError(c,err);return}
+ if err:=db.Preload("Product").Where("user_id = ?",user.ID).Order("id").Find(&rows).Error;err!=nil{return nil,0,err}
  var total int64
  items:=[]gin.H{}
  for _,r:=range rows{
  var stock models.Inventory
- err:=h.DB.First(&stock,"product_id = ?",r.ProductID).Error
- if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound){catalogError(c,err);return}
- unitPrice:=r.Product.SellingPrice(c.MustGet("user").(models.User),r.Quantity)
+ err:=db.First(&stock,"product_id = ?",r.ProductID).Error
+ if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound){return nil,0,err}
+ unitPrice:=r.Product.SellingPrice(user,r.Quantity)
  subtotal:=r.Quantity*unitPrice
  available:=r.Product.Active && !r.Product.Expired(time.Now()) && stock.Quantity>=r.Quantity
  if available{total+=subtotal}
  items=append(items,gin.H{"product":r.Product,"quantity":r.Quantity,"subtotal_paise":subtotal,"unit_price_paise":unitPrice,"available":available})
  }
- c.JSON(200,gin.H{"items":items,"available_total_paise":total})
+ return items,total,nil
 }
 func (h Shopping) SetCart(c *gin.Context){h.saveCartQuantity(c,false)}
 func (h Shopping) AddCart(c *gin.Context){h.saveCartQuantity(c,true)}

@@ -51,7 +51,7 @@ const recordFields = {
   'Admin refunds': ['id','ReturnRequestID','AmountPaise','Status','Reference'],
   'Admin reviews': ['id','UserID','ProductID','Rating','Comment','hidden'],
   'Delivery areas': ['PostalCode','ChargePaise','MinOrderPaise','FreeDeliveryAbovePaise','Active'],
-  Coupons: ['Code','DiscountPercent','ExpiresAt','Active']
+  Coupons: ['Code','DiscountPaise','DiscountPercent','MinimumSubtotalPaise','ExpiresAt','Active']
 };
 function customerDetails(customer, details, back, row) {
   let photo='';
@@ -256,11 +256,15 @@ async function deliveryExecutiveAdmin() {
             $('message').textContent='Delivery executive account deleted.';
           }
         } catch(error) {
-          if(error.status!==404 || location.origin!=='http://127.0.0.1:4200')throw error;
+          if(!view.isConnected)return;
           const message=$('message');
-          message.textContent='This local server does not support executive deletion. ';
-          const link=el('a','Open Delivery executives on the current server',message);
-          link.href='http://127.0.0.1:8080/admin?view=delivery-executives';
+          if(error.status===404 && location.origin==='http://127.0.0.1:4200'){
+            message.textContent='Executive deletion is available on the current local server. ';
+            const link=el('a','Open Delivery executives',message);
+            link.href='http://127.0.0.1:8080/admin?view=delivery-executives';
+          } else {
+            message.textContent=error.message;
+          }
           message.scrollIntoView({block:'nearest'});
         } finally { remove.disabled=false; }
       },el('td','',row));
@@ -383,16 +387,39 @@ function stepBack(back, section) {
   header.append(heading);
 }
 
-function renderDashboardCards(grid, metrics) {
-  const open=(label,title,path,back=dashboardView)=>recordList(title,path,1,'',null,null,false,{
-    label,back,backLabel:back===netReceipts?'Net receipts':'Dashboard'
+async function confirmedDeliveryOrders() {
+  const delivery=[];
+  for(let page=1;;page++){
+    const data=await api('/admin/orders?status=confirmed&page_size=10&page='+page);
+    const rows=data.items.slice(0,10);
+    delivery.push(...rows.filter(order=>order.Fulfillment==='delivery'));
+    if(!rows.length || page*10>=data.total)return delivery;
+  }
+}
+
+async function fillOrderQueueCounts(metrics) {
+  if(!Number.isFinite(metrics.orders_to_confirm)){
+    metrics.orders_to_confirm=metrics.pending_orders;
+  }
+  if(!Number.isFinite(metrics.orders_to_pack)){
+    metrics.orders_to_pack=(await confirmedDeliveryOrders()).length;
+  }
+  return metrics;
+}
+
+function renderDashboardCards(grid, metrics, legacyQueues) {
+  const open=(label,title,path,back=dashboardView,legacyPacking=false)=>recordList(title,path,1,'',null,null,false,{
+    label,back,legacyPacking,backLabel:back===netReceipts?'Net receipts':'Dashboard'
   });
   for(const [key,label,title,path] of dashboardMetrics) {
-    const action=path ? ()=>open(label,title,path) : netReceipts;
+    const legacyPacking=legacyQueues && key==='orders_to_pack';
+    const target=legacyQueues && key==='orders_to_confirm'?'/admin/orders?status=pending':path;
+    const action=target ? ()=>open(label,title,target,dashboardView,legacyPacking) : netReceipts;
     const card=btn('',action,grid);
     card.className='dashboard-metric';
     el('span',label,card);
-    el('strong',displayValue(key,metrics[key]),card);
+    const count=el('strong',displayValue(key,metrics[key]),card);
+    count.dataset.metric=key;
   }
 
   function netReceipts() {
@@ -401,6 +428,121 @@ function renderDashboardCards(grid, metrics) {
     displayDetails({gross_paid_paise:metrics.gross_paid_paise,completed_refunds_paise:metrics.completed_refunds_paise,net_receipts_paise:metrics.net_receipts_paise},panel);
     btn('View paid payments',()=>open('Gross paid','Payments','/admin/payments?status=paid',netReceipts));
     btn('View completed refunds',()=>open('Completed refunds','Admin refunds','/admin/refunds?status=completed',netReceipts));
+  }
+}
+
+function couponExpiryPicker(input) {
+  const istMillis=330*60*1000;
+  const isoDay=date=>date.toISOString().slice(0,10);
+  const monthFormat=new Intl.DateTimeFormat('en-IN',{month:'long',year:'numeric',timeZone:'UTC'});
+  const dateFormat=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
+  const trigger=btn('Select date and time (IST)',open,input.parentElement);
+  trigger.className='coupon-expiry-trigger';
+  const dialog=el('dialog','',input.form.parentElement);
+  dialog.className='coupon-expiry-dialog';
+  dialog.setAttribute('aria-labelledby','coupon-expiry-title');
+  trigger.setAttribute('aria-haspopup','dialog');
+  const title=el('h3','Coupon expiry (IST)',dialog);
+  title.id='coupon-expiry-title';
+  const layout=el('div','',dialog);
+  layout.className='coupon-expiry-layout';
+  const calendar=el('div','',layout);
+  const monthBar=el('div','',calendar);
+  monthBar.className='coupon-month-bar';
+  const previous=btn('‹',()=>moveMonth(-1),monthBar);
+  previous.setAttribute('aria-label','Previous month');
+  const monthLabel=el('strong','',monthBar);
+  monthLabel.setAttribute('aria-live','polite');
+  btn('›',()=>moveMonth(1),monthBar).setAttribute('aria-label','Next month');
+  const weekdays=el('div','',calendar);
+  weekdays.className='coupon-calendar-grid coupon-weekdays';
+  for(const day of ['Mo','Tu','We','Th','Fr','Sa','Su'])el('span',day,weekdays);
+  const days=el('div','',calendar);
+  days.className='coupon-calendar-grid';
+  const times=el('div','',layout);
+  times.className='coupon-time-panel';
+  el('strong','Time (IST)',times);
+  const time=el('input','',el('label','Custom time',times));
+  time.type='time';
+  const slots=el('div','',times);
+  slots.className='coupon-time-slots';
+  const footer=el('div','',dialog);
+  footer.className='coupon-expiry-actions';
+  btn('Today',()=>{
+    selected=isoDay(new Date(Date.now()+istMillis));
+    month=new Date(selected+'T00:00:00Z');
+    render();
+  },footer);
+  const message=el('p','',dialog);
+  message.setAttribute('role','status');
+  btn('Cancel',()=>dialog.close(),footer).className='coupon-expiry-cancel';
+  const apply=btn('Apply',()=>{
+    const expiry=Date.parse(selected+'T'+time.value+':00+05:30');
+    if(!Number.isFinite(expiry) || expiry<=Date.now()){
+      message.textContent='Choose a date and time in the future.';
+      return;
+    }
+    input.value=new Date(expiry).toISOString();
+    trigger.textContent=dateFormat.format(expiry)+' IST';
+    dialog.close();
+  },footer);
+  time.addEventListener('input',renderTimes);
+  let selected,month,today;
+
+  function open(){
+    today=isoDay(new Date(Date.now()+istMillis));
+    const upcoming=new Date(Math.ceil((Date.now()+istMillis+60000)/1800000)*1800000);
+    const value=input.value?new Date(Date.parse(input.value)+istMillis):upcoming;
+    selected=isoDay(value);
+    month=new Date(selected+'T00:00:00Z');
+    time.value=value.toISOString().slice(11,16);
+    message.textContent='';
+    render();
+    dialog.showModal();
+    days.querySelector('[aria-pressed="true"]')?.focus();
+  }
+  function moveMonth(step){
+    month=new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()+step,1));
+    render();
+  }
+  function render(){
+    const year=month.getUTCFullYear(),index=month.getUTCMonth();
+    const first=new Date(Date.UTC(year,index,1));
+    monthLabel.textContent=monthFormat.format(first);
+    previous.disabled=isoDay(first).slice(0,7)<=today.slice(0,7);
+    days.replaceChildren();
+    const offset=(first.getUTCDay()+6)%7;
+    for(let i=0;i<42;i++){
+      const date=new Date(Date.UTC(year,index,1-offset+i));
+      const value=isoDay(date);
+      const control=btn(String(date.getUTCDate()),()=>{
+        selected=value;
+        month=date;
+        render();
+        days.querySelector('[aria-pressed="true"]')?.focus();
+      },days);
+      control.setAttribute('aria-label',date.toLocaleDateString('en-IN',{dateStyle:'full',timeZone:'UTC'}));
+      control.setAttribute('aria-pressed',String(value===selected));
+      control.classList.toggle('other-month',date.getUTCMonth()!==index);
+      control.disabled=value<today;
+    }
+    renderTimes();
+  }
+  function renderTimes(){
+    slots.replaceChildren();
+    for(let minutes=0;minutes<1440;minutes+=30){
+      const hour=Math.floor(minutes/60);
+      const value=String(hour).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+      const label=(hour%12||12)+value.slice(2)+(hour<12?' AM':' PM');
+      const slot=btn(label,()=>{
+        time.value=value;
+        renderTimes();
+        slots.querySelector('[aria-pressed="true"]')?.focus();
+      },slots);
+      slot.setAttribute('aria-pressed',String(value===time.value));
+      slot.disabled=Date.parse(selected+'T'+value+':00+05:30')<=Date.now();
+    }
+    apply.disabled=!time.value;
   }
 }
 
@@ -416,6 +558,38 @@ async function recordList(title,path,page=1,search='',customer=null,openCustomer
   const reload=(nextPage=page,nextSearch=search,nextInactive=inactive)=>recordList(title,path,nextPage,nextSearch,customer,null,nextInactive,drill);
   if(title==='Admin orders' && !customer && !drill) {
     el('a','Download orders CSV',view).href='/api/admin/reports/orders.csv';
+  }
+  if(title==='Coupons'){
+    btn('Create coupon',()=>{
+      clear('Create coupon','Coupons');
+      stepBack(()=>recordList('Coupons','/admin/coupons'),'Coupons');
+      const editor=form([['code','text'],['discount','number'],['minimum','number'],['expiry','hidden']],async values=>{
+        if(!values.expiry)throw Error('Select the coupon expiry date and time.');
+        await api('/admin/coupons','POST',{
+          code:values.code,
+          discount_paise:Math.round(Number(values.discount)*100),
+          minimum_subtotal_paise:Math.round(Number(values.minimum)*100),
+          expires_at:values.expiry
+        });
+        await recordList('Coupons','/admin/coupons');
+        $('message').textContent='Coupon created.';
+      });
+      editor.className='product-editor';
+      for(const [name,label] of [['code','Coupon code'],['discount','Discount (₹)'],['minimum','Minimum shopping subtotal (₹)'],['expiry','Expires at']]){
+        const field=editor.elements[name];
+        const wrapper=document.createElement('label');
+        wrapper.textContent=label;
+        field.before(wrapper);
+        wrapper.append(field);
+      }
+      for(const name of ['discount','minimum']){
+        Object.assign(editor.elements[name],{min:name==='minimum'?'0':'0.01',max:'10000000',step:'0.01'});
+      }
+      couponExpiryPicker(editor.elements.expiry);
+      editor.elements.minimum.value='0';
+      editor.elements.code.maxLength=80;
+      editor.querySelector('button').textContent='Save coupon';
+    },view);
   }
   if(title==='Inventory') {
     params.set(inactive?'inactive_only':'active_only','true');
@@ -442,7 +616,13 @@ async function recordList(title,path,page=1,search='',customer=null,openCustomer
     };
   }
   const local = title==='Sales';
-  const data = await api(local ? path : endpoint+'?'+params);
+  let data;
+  if(drill?.legacyPacking){
+    const rows=await confirmedDeliveryOrders();
+    data={items:rows.slice((page-1)*10,page*10),total:rows.length};
+  } else {
+    data=await api(local ? path : endpoint+'?'+params);
+  }
   if(!view.isConnected) return;
   let rows = Array.isArray(data) ? data : data.items;
   if(local) rows=rows.slice().reverse().slice((page-1)*10);

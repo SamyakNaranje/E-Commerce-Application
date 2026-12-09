@@ -105,6 +105,10 @@ func (h Orders) Invoice(c *gin.Context) {
 		return
 	}
 
+	if order.Status == "cancelled" {
+		c.JSON(409, gin.H{"error": "The invoice is available once payment is recorded."})
+		return
+	}
 	doc := newInvoice(order, payment)
 	c.Header("Cache-Control", "private, no-store")
 	if c.Query("format") == "design" {

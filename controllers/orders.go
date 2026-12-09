@@ -12,7 +12,7 @@ import (
 )
 type Orders struct{DB *gorm.DB}
 var errOrderState=errors.New("invalid order transition")
-const confirmQueue = "orders.status = 'pending' AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND (p.status = 'paid' OR (p.method = 'cod' AND p.status = 'pending')))"
+const confirmQueue = "orders.status = 'pending'"
 const packingQueue = "orders.status = 'confirmed' AND orders.fulfillment = 'delivery'"
 
 func (h Orders) list(c *gin.Context,admin bool){

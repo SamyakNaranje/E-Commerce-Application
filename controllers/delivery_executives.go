@@ -204,14 +204,14 @@ func (h Orders) ExecutiveOrders(c *gin.Context) {
 	err = q.Select("orders.id, orders.created_at, orders.status, orders.assignment_pending, orders.delivery_executive_id IS NULL AS unassigned, COALESCE(orders.delivery_executive_id = ?,false) AS mine, CASE WHEN orders.delivery_executive_id = ? THEN orders.delivery_address ELSE '' END AS delivery_address, payments.amount_paise, payments.status AS payment_status, "+cashDue+
 		" AS cash_due, ("+cashDue+" AND orders.status='shipped' AND orders.delivery_executive_id = ? AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE resource=CONCAT('order:',orders.id) AND action IN ?)) AS can_mark_payment",
 		shoppingUser(c), shoppingUser(c), shoppingUser(c), []string{"cod_payment_received", "cod_payment_reopened"}).
-		Order(clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN orders.assignment_pending AND orders.delivery_executive_id = ? THEN 0 ELSE 1 END, CASE orders.status WHEN 'shipped' THEN 0 WHEN 'packed' THEN 1 ELSE 2 END, orders.id DESC", Vars: []interface{}{shoppingUser(c)}}}).
+		Order(clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN orders.assignment_pending AND orders.delivery_executive_id = ? THEN 0 ELSE 1 END, orders.id DESC", Vars: []interface{}{shoppingUser(c)}}}).
 		Limit(10).Offset((page - 1) * 10).Scan(&rows).Error
 
 	if err != nil {
 		catalogError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"items": rows, "total": total, "page": page})
+	c.JSON(200, gin.H{"items": rows, "total": total, "page": page, "queue": "open"})
 }
 
 func (h Orders) ExecutiveCashPayment(c *gin.Context) {

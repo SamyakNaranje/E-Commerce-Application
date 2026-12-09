@@ -123,7 +123,9 @@ func Register(r *gin.Engine, db *gorm.DB) {
  notifications:=controllers.Notifications{DB:db}
  customer.GET("/notifications",notifications.List)
  customer.POST("/notifications/read",notifications.Read)
+ customer.POST("/notifications/:id/read",notifications.ReadOne)
  customer.POST("/checkout/coupon",checkout.CouponPreview)
+ customer.GET("/checkout/coupons",checkout.AvailableCoupons)
  admin.POST("/coupons",checkout.CreateCoupon)
  admin.GET("/coupons",checkout.Coupons)
  admin.DELETE("/coupons/:id",checkout.DisableCoupon)

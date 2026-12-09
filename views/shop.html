@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <script>
+    if (location.port === "4200" && ["127.0.0.1", "localhost"].includes(location.hostname)) {
+      const localApp = new URL(location.href);
+      localApp.port = "8080";
+      location.replace(localApp.href);
+    }
+  </script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Beauty Hub | Account</title>
@@ -85,6 +92,11 @@
         <button type="submit" value="cancel" class="delete-cancel" autofocus>Cancel</button>
         <button type="submit" value="delete" class="delete-confirm">Delete</button>
       </form>
+    </dialog>
+    <dialog id="invoice-unavailable-dialog" class="inventory-delete-dialog" aria-labelledby="invoice-unavailable-title" aria-describedby="invoice-unavailable-message">
+      <h2 id="invoice-unavailable-title">Invoice unavailable</h2>
+      <p id="invoice-unavailable-message">The invoice is available once payment is recorded.</p>
+      <form method="dialog"><button type="submit" autofocus>Close</button></form>
     </dialog>
   </main>
 <script src="/assets/qrcode.js" defer></script>

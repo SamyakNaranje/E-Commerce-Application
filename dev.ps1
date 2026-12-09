@@ -1,4 +1,4 @@
-param([int]$Port = 8080, [string]$BindAddress = '127.0.0.1', [switch]$Lan)
+param([ValidateSet(8080)][int]$Port = 8080, [string]$BindAddress = '127.0.0.1', [switch]$Lan)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 $server = $null
@@ -24,17 +24,15 @@ function Publish-Revision {
     [IO.File]::WriteAllText($stamp, [guid]::NewGuid().ToString('N'))
 }
 try {
-    if ($Port -lt 1 -or $Port -gt 65535) { throw 'Invalid port' }
     if ($Lan -and $PSBoundParameters.ContainsKey('BindAddress')) { throw 'Choose either -Lan or -BindAddress.' }
     if ($Lan) { $BindAddress = [Net.IPAddress]::Any.ToString() }
     $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse($BindAddress), $Port)
     try { $probe.Start() }
-    catch { throw "Cannot listen on $BindAddress port $Port. Stop the previous Beauty Hub server or use a different port." }
+    catch { throw "Cannot listen on $BindAddress port $Port. Stop the previous Beauty Hub server before starting another." }
     finally { $probe.Stop() }
     [void][IO.Directory]::CreateDirectory($buildDir)
     $env:SHOP_DEV_STAMP = $stamp
     $env:BIND_ADDRESS = $BindAddress
-    $env:PORT = "$Port"
     $lastGo = $null
     $lastWeb = $null
     while ($true) {

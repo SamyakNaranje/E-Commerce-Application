@@ -103,3 +103,25 @@
 @container (max-width: 48rem) {
   .record-detail-panel { margin-inline: 0; }
 }
+.coupon-expiry-trigger{width:100%;min-height:42px;background:#fff;color:#592538;text-align:left;border-color:#d7c4ca}
+.coupon-expiry-dialog{box-sizing:border-box;width:min(640px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:18px 20px;border:1px solid #e8d8dd;border-radius:16px;background:#fffbf9;color:#302125;box-shadow:0 16px 60px #30212540}
+.coupon-expiry-dialog::backdrop{background:#30121e80}
+.coupon-expiry-dialog h3{margin:0 0 12px;padding:.65rem .8rem;background:#f5c5d5;border-radius:8px;color:#592538}
+.coupon-expiry-layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px}
+.coupon-month-bar,.coupon-expiry-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.coupon-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+.coupon-weekdays{margin:.55rem 0;color:#715862;font-size:.82rem}
+.coupon-month-bar button,.coupon-calendar-grid button,.coupon-time-slots button,.coupon-expiry-actions .coupon-expiry-cancel{background:#fff;color:#67253d;border-color:#e9d7dd}
+.coupon-calendar-grid button{padding:.42rem 0;min-height:36px}
+.coupon-calendar-grid button.other-month{color:#806c74}
+.coupon-expiry-dialog button[aria-pressed="true"]{background:#762941;color:#fff;border-color:#762941}
+.coupon-expiry-dialog button:disabled{opacity:.43;cursor:default}
+.coupon-time-panel{border-inline-start:1px solid #eadfe1;padding-inline-start:16px;min-width:0}
+.coupon-time-panel label{display:grid;gap:4px;margin:.45rem 0;font-size:.85rem}
+.coupon-time-slots{display:grid;gap:5px;max-height:205px;overflow:auto;padding:2px}
+.coupon-time-slots button{padding:.45rem}
+.coupon-expiry-actions{justify-content:flex-end;margin-top:.9rem}
+.coupon-expiry-actions button:first-child{margin-inline-end:auto}
+.coupon-expiry-dialog p:empty{display:none}
+.coupon-expiry-dialog p{color:#762941;margin:.6rem 0 0}
+@media(max-width:540px){.coupon-expiry-layout{grid-template-columns:1fr;gap:10px}.coupon-time-panel{border-inline-start:0;padding-inline-start:0}.coupon-time-slots{grid-template-columns:repeat(3,minmax(0,1fr));max-height:124px}}

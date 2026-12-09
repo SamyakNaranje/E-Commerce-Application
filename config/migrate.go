@@ -39,6 +39,11 @@ func Migrate(db *gorm.DB) error {
 
 	// AutoMigrate leaves existing NOT NULL columns unchanged when the model permits NULL.
 	migrator := db.Migrator()
+	if migrator.HasConstraint(&models.Coupon{}, "chk_coupons_discount_percent") {
+		if err := migrator.DropConstraint(&models.Coupon{}, "chk_coupons_discount_percent"); err != nil {
+			return err
+		}
+	}
 	if migrator.HasConstraint(&models.User{}, "chk_users_role") {
 		if err := db.Exec("ALTER TABLE users DROP CHECK chk_users_role").Error; err != nil {
 			return err

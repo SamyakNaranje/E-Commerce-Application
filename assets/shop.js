@@ -101,7 +101,7 @@ function clear(title, activeSection) {
   const menu = $('app').querySelector('.account-menu');
   if (!menu) return;
   const buttons = [...menu.querySelectorAll('button')];
-  const selected = buttons.find(button => button.textContent === section);
+  const selected = buttons.find(button => (button.dataset.section || button.textContent) === section);
   if (!selected) return;
   for (const button of buttons) {
     if (button === selected) button.setAttribute('aria-current','true');
@@ -146,7 +146,7 @@ async function payment(id) {
   const view=el('div','');
   const detail=await api('/orders/'+id+'/payment');
   if(!view.isConnected)return;
-  btn('Back to orders',()=>orders(),view);
+  btn(back===notifications?'Back to notifications':'Back to orders',()=>back(),view);
   if(detail.payment.Method==='upi'){
     const path='/orders/'+id+'/payment';
     await showUPIPaymentStatus(el('div','',view),()=>api(path),reference=>api(path+'/reference','POST',{reference}));
@@ -164,11 +164,16 @@ function invoiceExportLinks(path, parent) {
   return {download,printable};
 }
 
-function orderInvoiceLinks(id, parent) {
+function orderInvoiceLinks(order, parent) {
   const downloads=el('div','',parent);
   downloads.className='invoice-links';
-  invoiceExportLinks('/api/orders/'+id+'/invoice',downloads);
-  btn('Edit invoice design',()=>editInvoiceDesign(id),downloads);
+  if(order.Status==='cancelled'){
+    const showUnavailable=()=>$('invoice-unavailable-dialog').showModal();
+    for(const label of ['Download invoice','Print invoice','Edit invoice design'])btn(label,showUnavailable,downloads);
+    return;
+  }
+  invoiceExportLinks('/api/orders/'+order.id+'/invoice',downloads);
+  btn('Edit invoice design',()=>editInvoiceDesign(order.id),downloads);
 }
 
 function invoiceForeground(hex) {
@@ -264,8 +269,8 @@ async function editInvoiceDesign(id) {
   refresh();
 }
 
-async function orderDetails(id) {
-  clear('Order #'+id,'Orders');
+async function orderDetails(id,back=orders) {
+  clear('Order #'+id,back===notifications?'Notifications':'Orders');
   const view=el('div','');
   const [detail,shipment]=await Promise.all([api('/orders/'+id),api('/orders/'+id+'/shipment')]);
   if(!view.isConnected) return;
@@ -286,7 +291,7 @@ async function orderDetails(id) {
       el('li',orderStatusLabel(event.ToStatus,detail.order.Fulfillment)+' · '+new Date(event.created_at).toLocaleString('en-IN'),times);
     }
   }
-  orderInvoiceLinks(id,view);
+  orderInvoiceLinks(detail.order,view);
 }
 
 async function orders(page=1) {
@@ -299,7 +304,7 @@ async function orders(page=1) {
     const row=orderSummary(order,view);
     btn('Details',()=>orderDetails(order.id),row);
     btn('Payment',()=>payment(order.id),row);
-    if(order.can_invoice) orderInvoiceLinks(order.id,row);
+    if(order.can_invoice || order.Status==='cancelled')orderInvoiceLinks(order,row);
     if(order.can_cancel) btn('Cancel',async()=>{
       if(confirm('Cancel order?')){
         await api('/orders/'+order.id+'/cancel','POST');
@@ -314,22 +319,74 @@ async function orders(page=1) {
   btn('Next',()=>orders(page+1),nav).disabled=page*20>=data.total;
 }
 
+function updateNotificationCount(count) {
+  const badge=$('account-notification-count');
+  if(!badge)return;
+  badge.dataset.loaded='true';
+  badge.textContent=count?String(count):'';
+  badge.hidden=!count;
+}
+
+function notifyStorefrontCountChanged() {
+  try { localStorage.setItem('beauty-hub-notification-update',String(Date.now())); } catch {}
+}
+
 async function notifications() {
   clear('Notifications');
   const view=el('div','');
   const data=await api('/notifications');
   if(!view.isConnected)return;
+  updateNotificationCount(data.unread);
   if(!data.items.length){el('p','No notifications yet.',view);return;}
-  if(data.unread) btn('Mark all as read',async()=>{
+  const markAll=btn('Mark all as read',async()=>{
     await api('/notifications/read','POST');
-    await notifications();
+    notifyStorefrontCountChanged();
+    if(view.isConnected)await notifications();
   },view);
+  markAll.hidden=!data.unread;
+  const list=el('div','',view);
+  list.className='notification-list';
   for(const notice of data.items) {
-    const card=el('article','',view);
-    if(!notice.read_at) card.classList.add('notification-unread');
-    el('p',notice.message,card);
-    el('small',new Date(notice.created_at).toLocaleString('en-IN'),card);
-    if(notice.order_id) btn('View order',()=>orderDetails(notice.order_id),card);
+    const details=el('div','',list);
+    details.className='notification-details';
+    details.id='notification-'+notice.id;
+    details.hidden=true;
+    const row=btn('',async()=>{
+      details.hidden=!details.hidden;
+      row.setAttribute('aria-expanded',String(!details.hidden));
+      if(details.hidden || notice.read_at)return;
+      try {
+        const result=await api('/notifications/'+notice.id+'/read','POST');
+        notice.read_at=true;
+        setReadStyle();
+        updateNotificationCount(result.unread);
+        markAll.hidden=!result.unread;
+        notifyStorefrontCountChanged();
+      } catch(error) {
+        details.hidden=true;
+        row.setAttribute('aria-expanded','false');
+        throw error;
+      }
+    },list);
+    list.insertBefore(row,details);
+    row.className='notification-row';
+    row.setAttribute('aria-controls',details.id);
+    row.setAttribute('aria-expanded','false');
+    el('span',notice.message,row).className='notification-preview';
+    const time=el('time',new Date(notice.created_at).toLocaleString('en-IN'),row);
+    time.dateTime=notice.created_at;
+    const eye=el('span','',row);
+    eye.className='notification-eye';
+    eye.setAttribute('aria-hidden','true');
+    function setReadStyle(){
+      row.classList.toggle('is-unread',!notice.read_at);
+      const state=notice.read_at?'Seen':'Unseen';
+      eye.title=state;
+      row.setAttribute('aria-label',notice.message+' · '+state+' · '+time.textContent);
+    }
+    setReadStyle();
+    el('p',notice.message,details);
+    if(notice.order_id)btn('View order',()=>orderDetails(notice.order_id,notifications),details);
   }
 }
 async function addresses(){clear('Addresses');form([['recipient','text'],['phone','tel'],['line','text'],['city','text'],['postal_code','text']],async v=>{await api('/addresses','POST',v);await addresses()});for(const a of await api('/addresses')){const row=el('article',a.Recipient+' — '+a.Line+' '+a.PostalCode+' (#'+a.id+')');btn('Edit',()=>{const f=form([['recipient','text'],['phone','tel'],['line','text'],['city','text'],['postal_code','text']],async v=>{await api('/addresses/'+a.id,'PUT',v);await addresses()},row);for(const [k,v] of Object.entries({recipient:a.Recipient,phone:a.Phone,line:a.Line,city:a.City,postal_code:a.PostalCode}))f.elements[k].value=v},row);btn('Delete',async()=>{await api('/addresses/'+a.id,'DELETE');await addresses()},row)}}
@@ -402,75 +459,97 @@ async function init() {
     location.replace(home);
     return;
   }
-$('auth').hidden=true;$('app').hidden=false;const n=$('nav');n.replaceChildren();$('app').classList.add('account-layout');n.classList.add('account-menu');n.setAttribute('aria-label',isAdmin?'Admin navigation':isExecutive?'Delivery executive navigation':'My Account navigation');if(isCustomer)for(const [label,fn] of [['My Account',profile],['Cart',cart],['My Wishlist',wishlist],['Addresses',addresses],['Orders',orders],['Notifications',notifications],['Refunds',()=>report('Refunds','/refunds')]])btn(label,fn,n);if(isAdmin){for(const [label,path] of [['Dashboard','/admin/dashboard'],['Inventory','/admin/inventory'],['Admin orders','/admin/orders'],['Payments','/admin/payments'],['Customers','/admin/customers'],['Sales','/admin/reports/sales'],['Admin refunds','/admin/refunds'],['Admin reviews','/admin/reviews'],['Delivery areas','/admin/delivery-areas'],['Coupons','/admin/coupons']])btn(label,()=>label==='Dashboard'?dashboardView():label==='Inventory'?inventoryMenu():report(label,path),n);btn('Delivery executives',deliveryExecutiveAdmin,n);btn('Manage shop',adminActions,n);const a=el('a','Orders CSV',n);a.href='/api/admin/reports/orders.csv'}if(isExecutive)btn('Open delivery orders',executiveOrders,n);if(!isCustomer)btn('Change password',changePassword,n);btn('Logout',async()=>{await sessionTracker.clear();await api('/auth/logout','POST');location.replace('/login')},n);if(isAdmin && new URLSearchParams(location.search).get('view')==='delivery-executives')await deliveryExecutiveAdmin();else if(isAdmin)await dashboardView();else if(isExecutive)await executiveOrders();else {const view=new URLSearchParams(location.search).get("view");if(view==="orders")await orders();else if(view==="notifications")await notifications();else await profile()}}
+$('auth').hidden=true;$('app').hidden=false;const n=$('nav');n.replaceChildren();$('app').classList.add('account-layout');n.classList.add('account-menu');n.setAttribute('aria-label',isAdmin?'Admin navigation':isExecutive?'Delivery executive navigation':'My Account navigation');if(isCustomer)for(const [label,fn] of [['My Account',profile],['Cart',cart],['My Wishlist',wishlist],['Addresses',addresses],['Orders',orders],['Notifications',notifications],['Refunds',()=>report('Refunds','/refunds')]]){const item=btn(label,fn,n);if(label==='Notifications'){item.dataset.section=label;const count=el('span','',item);count.id='account-notification-count';count.className='notification-count';count.hidden=true;api('/notifications?count_only=true').then(data=>{if(!count.dataset.loaded)updateNotificationCount(data.unread)}).catch(()=>{});}}if(isAdmin){for(const [label,path] of [['Dashboard','/admin/dashboard'],['Inventory','/admin/inventory'],['Admin orders','/admin/orders'],['Payments','/admin/payments'],['Customers','/admin/customers'],['Sales','/admin/reports/sales'],['Admin refunds','/admin/refunds'],['Admin reviews','/admin/reviews'],['Delivery areas','/admin/delivery-areas'],['Coupons','/admin/coupons']])btn(label,()=>label==='Dashboard'?dashboardView():label==='Inventory'?inventoryMenu():report(label,path),n);btn('Delivery executives',deliveryExecutiveAdmin,n);btn('Manage shop',adminActions,n);const a=el('a','Orders CSV',n);a.href='/api/admin/reports/orders.csv'}if(isExecutive)btn('Open delivery orders',executiveOrders,n);if(!isCustomer)btn('Change password',changePassword,n);btn('Logout',async()=>{await sessionTracker.clear();await api('/auth/logout','POST');location.replace('/login')},n);if(isAdmin && new URLSearchParams(location.search).get('view')==='delivery-executives')await deliveryExecutiveAdmin();else if(isAdmin)await dashboardView();else if(isExecutive)await executiveOrders();else {const view=new URLSearchParams(location.search).get("view");if(view==="orders")await orders();else if(view==="notifications")await notifications();else await profile()}}
 async function executiveOrders(page=1, previousView, previousData) {
-  if(previousView){
-    if(!previousView.isConnected)return;
-    if(document.hidden){setTimeout(()=>run(()=>executiveOrders(page,previousView,previousData)),5000);return;}
-  }
   if(!previousView)clear('Open delivery orders');
   const view=previousView||el('div','');
+  if(!view.isConnected)return;
   if(!previousView)btn('Refresh',()=>executiveOrders(page),view);
-  const data=await api('/delivery-executive/orders?page='+page);
-  if(!view.isConnected)return;
-  const snapshot=JSON.stringify(data);
-  setTimeout(()=>run(()=>executiveOrders(page,view,snapshot)),5000);
-  if(previousView && previousData===snapshot)return;
-  if(previousView){view.replaceChildren();btn('Refresh',()=>executiveOrders(page),view);}
-  if(!view.isConnected)return;
-  if(location.hostname==='127.0.0.1' && location.port==='4200'){
-    const link=el('a','Open the current local delivery dashboard',view);
-    link.href='http://127.0.0.1:8080/delivery-executive';
-  }
-  if(!data.items.length)el('p','No open delivery orders.',view);
-  for(const order of data.items) {
-    const card=el('article','',view);
-    el('h3','Order #'+order.id,card);
-    el('p',orderStatusLabel(order.status,'delivery'),card);
-    el('p',order.delivery_address,card);
-    const paid=order.payment_status==='paid';
-    let paymentLabel=paid?'✓ Payment done':'Payment '+order.payment_status;
-    if(order.mine && order.cash_due) {
-      paymentLabel=['shipped','delivered'].includes(order.status)&&!order.can_mark_payment?'Payment pending · Admin review':'Payment pending · Cash to collect: '+money(order.amount_paise);
+  let snapshot=previousData;
+  let redirecting=false;
+  try {
+    if(previousView && document.hidden)return;
+    const data=await api('/delivery-executive/orders?page='+page);
+    if(!view.isConnected)return;
+    if(data.queue!=='open' && location.origin==='http://127.0.0.1:4200'){
+      redirecting=true;
+      location.replace('http://127.0.0.1:8080/delivery-executive');
+      return;
     }
-    const paymentState=el('p',paymentLabel,card);
-    paymentState.className='delivery-payment-badge'+(paid?' is-paid':'');
-    const action=(label,change,question)=>{
-      const button=btn(label,async()=>{
-        if(question&&!confirm(question))return;
-        button.disabled=true;
-        try {
-          await change();
-          if(view.isConnected)await executiveOrders(page);
-        } finally {if(button.isConnected)button.disabled=false;}
-      },card);
-      return button;
-    };
-    const route='/delivery-executive/orders/'+order.id;
-    if(!order.mine){
-      if(order.unassigned && order.status==='packed')action('Accept order',()=>api(route+'/accept','PUT'));
-      else el('p',order.unassigned?'Awaiting packing':'Assigned to another executive',card);
-      continue;
+    if(page>1 && !data.items.length){
+      await executiveOrders(Math.max(1,Math.ceil(data.total/10)));
+      return;
     }
-    if(order.status==='packed' && order.assignment_pending){
-      const notice=el('p','Admin assigned order #'+order.id+' to you · '+money(order.amount_paise)+'. Please accept this order for delivery.',card);
-      notice.className='delivery-payment-badge';
-      notice.setAttribute('role','status');
-      action('Accept assigned order',()=>api(route+'/accept','PUT'));
-    } else if(order.status==='packed')
-      action('Mark dispatched',()=>api(route+'/status','PUT',{status:'shipped'}));
-    if(order.can_mark_payment)
-      action('Mark payment done',()=>api(route+'/cash-payment','PUT'),'Confirm receipt of '+money(order.amount_paise)+' in cash?');
-    else if(paid)
-      btn('Payment done',()=>{},card).disabled=true;
-    if(order.status==='shipped'&&(paid||order.amount_paise===0))
-      action('Mark delivered',()=>api(route+'/status','PUT',{status:'delivered'}),'Confirm delivery of order #'+order.id+'?');
+    snapshot=JSON.stringify(data);
+    view.querySelector('.delivery-refresh-error')?.remove();
+    if(previousView && previousData===snapshot)return;
+    if(previousView){view.replaceChildren();btn('Refresh',()=>executiveOrders(page),view);}
+    const openOrders=data.items.filter(order=>['pending','confirmed','packed','shipped'].includes(order.status));
+    if(!openOrders.length)el('p','No open delivery orders.',view);
+    for(const order of openOrders) {
+      const card=el('article','',view);
+      el('h3','Order #'+order.id,card);
+      el('p',orderStatusLabel(order.status,'delivery'),card);
+      if(order.mine && order.delivery_address)el('p',order.delivery_address,card);
+      const paid=order.payment_status==='paid';
+      let paymentLabel=paid?'✓ Payment done':'Payment '+order.payment_status;
+      if(order.mine && order.cash_due) {
+        paymentLabel=['shipped','delivered'].includes(order.status)&&!order.can_mark_payment?'Payment pending · Admin review':'Payment pending · Cash to collect: '+money(order.amount_paise);
+      }
+      const paymentState=el('p',paymentLabel,card);
+      paymentState.className='delivery-payment-badge'+(paid?' is-paid':'');
+      const action=(label,change,question)=>{
+        const button=btn(label,async()=>{
+          if(question&&!confirm(question))return;
+          button.disabled=true;
+          try {
+            await change();
+            if(view.isConnected)await executiveOrders(page);
+          } finally {if(button.isConnected)button.disabled=false;}
+        },card);
+        return button;
+      };
+      const route='/delivery-executive/orders/'+order.id;
+      if(!order.mine){
+        if(order.unassigned && order.status==='packed')action('Accept order',()=>api(route+'/accept','PUT'));
+        else el('p',order.unassigned?'Awaiting packing':'Assigned to another executive',card);
+        continue;
+      }
+      if(order.status==='packed' && order.assignment_pending){
+        const notice=el('p','Admin assigned order #'+order.id+' to you · '+money(order.amount_paise)+'. Please accept this order for delivery.',card);
+        notice.className='delivery-payment-badge';
+        notice.setAttribute('role','status');
+        action('Accept assigned order',()=>api(route+'/accept','PUT'));
+      } else if(order.status==='packed')
+        action('Mark dispatched',()=>api(route+'/status','PUT',{status:'shipped'}));
+      if(order.can_mark_payment)
+        action('Mark payment done',()=>api(route+'/cash-payment','PUT'),'Confirm receipt of '+money(order.amount_paise)+' in cash?');
+      else if(paid){
+        const done=btn('Payment done',()=>{},card);
+        done.className='delivery-payment-done';
+        done.disabled=true;
+      }
+      if(order.status==='shipped'&&(paid||order.amount_paise===0))
+        action('Mark delivered',()=>api(route+'/status','PUT',{status:'delivered'}),'Confirm delivery of order #'+order.id+'?');
+    }
+    const nav=el('div','',view);
+    nav.className='page-controls';
+    btn('Previous',()=>executiveOrders(page-1),nav).disabled=page===1;
+    el('span','Page '+page,nav);
+    btn('Next',()=>executiveOrders(page+1),nav).disabled=page*10>=data.total;
+  } catch(error) {
+    if(!view.isConnected)return;
+    const notice=view.querySelector('.delivery-refresh-error')||el('p','',view);
+    notice.className='delivery-refresh-error';
+    notice.setAttribute('role','status');
+    notice.textContent=error.status===401?'Session expired. Please sign in again.':'Could not refresh orders. Trying again shortly.';
+    if(error.status===401 && error.code!=='session_inactive'){
+      redirecting=true;
+      location.replace('/login');
+    }
+  } finally {
+    if(!redirecting && view.isConnected)setTimeout(()=>executiveOrders(page,view,snapshot),5000);
   }
-  const nav=el('div','',view);
-  nav.className='page-controls';
-  btn('Previous',()=>executiveOrders(page-1),nav).disabled=page===1;
-  el('span','Page '+page,nav);
-  btn('Next',()=>executiveOrders(page+1),nav).disabled=page*10>=data.total;
 }
 
 function clearLoginFeedback() {
@@ -544,10 +623,29 @@ async function dashboardView() {
   clear('Business dashboard','Dashboard');
   const view=el('section','');
   const metrics=await api('/admin/dashboard');
+  const legacyQueues=!Number.isFinite(metrics.orders_to_pack);
+  await fillOrderQueueCounts(metrics);
   if(!view.isConnected) return;
   const grid=el('div','',view);
   grid.className='grid';
-  renderDashboardCards(grid,metrics);
+  renderDashboardCards(grid,metrics,legacyQueues);
+  async function refreshOrderCounts() {
+    if(!view.isConnected)return;
+    try {
+      if(document.hidden)return;
+      const latest=await fillOrderQueueCounts(await api('/admin/dashboard'));
+      if(!view.isConnected)return;
+      for(const key of ['orders_to_confirm','orders_to_pack','orders','orders_today','pending_orders','pending_payments']){
+        const count=grid.querySelector('[data-metric="'+key+'"]');
+        if(count && Number.isFinite(latest[key]))count.textContent=String(latest[key]);
+      }
+    } catch {
+      // Keep the last available counts while the next refresh is pending.
+    } finally {
+      if(view.isConnected)setTimeout(refreshOrderCounts,10000);
+    }
+  }
+  setTimeout(refreshOrderCounts,10000);
 
   const bestSellers=await api('/admin/reports/best-sellers');
   if(!view.isConnected) return;
@@ -562,7 +660,7 @@ async function dashboardView() {
     const history=el('section','',view);
     history.id='sales-history';
     const max=Math.max(1,...rows.map(row=>row.gross_paise));
-    for(const row of rows) {
+    for(const row of rows.slice().sort((a,b)=>b.day.localeCompare(a.day))) {
       const line=el('div',row.day+' — '+money(row.gross_paise),history);
       const bar=el('progress','',line);
       bar.max=max;

@@ -22,6 +22,10 @@ func (h Notifications) List(c *gin.Context) {
 		catalogError(c, err)
 		return
 	}
+	if c.Query("count_only") == "true" {
+		c.JSON(200, gin.H{"unread": unread})
+		return
+	}
 	rows := []models.CustomerNotification{}
 	if err := db.Where("user_id = ?", uid).Order("id DESC").Limit(30).Find(&rows).Error; err != nil {
 		catalogError(c, err)
@@ -37,4 +41,21 @@ func (h Notifications) Read(c *gin.Context) {
 		return
 	}
 	c.Status(204)
+}
+
+func (h Notifications) ReadOne(c *gin.Context) {
+	db := h.DB.WithContext(c.Request.Context())
+	uid := shoppingUser(c)
+	if err := db.Model(&models.CustomerNotification{}).
+		Where("id = ? AND user_id = ? AND read_at IS NULL", c.Param("id"), uid).
+		Update("read_at", time.Now()).Error; err != nil {
+		catalogError(c, err)
+		return
+	}
+	var unread int64
+	if err := db.Model(&models.CustomerNotification{}).Where("user_id = ? AND read_at IS NULL", uid).Count(&unread).Error; err != nil {
+		catalogError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"unread": unread})
 }

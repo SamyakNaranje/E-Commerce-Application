@@ -92,7 +92,9 @@ type WishlistItem struct {
 type Coupon struct {
  Base
  Code string `gorm:"size:80;uniqueIndex;not null"`
- DiscountPercent int64 `gorm:"check:discount_percent BETWEEN 1 AND 100"`
+ DiscountPercent int64
+ DiscountPaise int64 `gorm:"not null;default:0;check:chk_coupon_discount_type,(discount_paise > 0 AND discount_percent = 0) OR (discount_paise = 0 AND discount_percent BETWEEN 1 AND 100)"`
+ MinimumSubtotalPaise int64 `gorm:"not null;default:0"`
  ExpiresAt time.Time
  Active bool
 }

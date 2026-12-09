@@ -75,10 +75,7 @@ func main() {
 	jobContext, stopJobs := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stopJobs()
 	go controllers.RunUPIExpiry(jobContext, db)
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
+	const port = "8080"
 	bind := os.Getenv("BIND_ADDRESS")
 	if bind == "" {
 		bind = "127.0.0.1"

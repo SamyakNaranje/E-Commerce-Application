@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <script>
+    if (location.port === "4200" && ["127.0.0.1", "localhost"].includes(location.hostname)) {
+      const localApp = new URL(location.href);
+      localApp.port = "8080";
+      location.replace(localApp.href);
+    }
+  </script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="description" content="Shop sample makeup, skincare, salon supplies, jewellery and bags at Beauty Hub.">
@@ -27,7 +34,7 @@ button { cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--berry); outline-offset: 3px; }
 [hidden] { display: none !important; }
 .wrap { width: min(72.5rem, calc(100% - 2 * var(--gutter))); margin-inline: auto; }
-.header-fade { background: linear-gradient(180deg, #f6c9d8 0%, #fbe6ec 56%, var(--paper) 100%); padding-bottom: .65rem; }
+
 .order-thanks { display: grid; justify-items: start; gap: .3rem; margin-block: .5rem 1rem; }
 .order-thanks strong { color: var(--berry); font: bold clamp(1.6rem, 5vw, 2.25rem)/1.15 var(--serif); }
 .order-thanks p { margin: 0; }
@@ -38,7 +45,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   @keyframes thanks-in { from { opacity: 0; translate: 0 .55rem; } to { opacity: 1; translate: none; } }
   @keyframes thanks-mark { from { scale: .72; } 65% { scale: 1.12; } to { scale: 1; } }
 }
-.header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .5rem 1rem; min-height: 84px; }
+
 .brand { justify-self: start; font: bold clamp(1.35rem, 1rem + 2vw, 2rem)/1.1 var(--serif); letter-spacing: -.065em; overflow-wrap: anywhere; }
 .brand i, .brand span { color: var(--berry); }
 nav { display: flex; flex-wrap: wrap; gap: 0 clamp(.75rem, 3vw, 1.8rem); }
@@ -48,18 +55,63 @@ nav a:hover { color: var(--berry); text-decoration: underline; text-underline-of
 .bag-trigger { justify-self: end; background: #fff; font-weight: 650; white-space: nowrap; min-height: 44px; }
 .bag-trigger:hover { background: #f9e8e7; }
 .bag-trigger span { display: inline-grid; place-items: center; min-width: 1.55rem; min-height: 1.55rem; padding-inline: .25rem; margin-left: .25rem; border-radius: 25px; background: #f9e8e7; }
-.hero { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); overflow: hidden; border-radius: clamp(.9rem, 3vw, 1.4rem); background: #f9e8e7; }
-.hero-copy { padding: clamp(1.3rem, 5vw, 4.8rem); align-self: center; }
-.eyebrow { color: var(--berry); font-size: .875rem; font-weight: 700; letter-spacing: .14em; margin: 0 0 1.1rem; }
+.hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; border-radius: clamp(.9rem, 3vw, 1.4rem); background: #f9e8e7; }
+.hero-copy { padding: clamp(1rem, 2.8vw, 2.25rem); align-self: center; position: relative; z-index: 1; width: min(100%, 31rem); }
+.eyebrow { color: var(--berry); font-size: .875rem; font-weight: 700; letter-spacing: .14em; margin: 0 0 .6rem; }
 h1, h2 { font-family: var(--serif); font-weight: 500; letter-spacing: -.055em; }
-h1 { font-size: clamp(2.45rem, 1rem + 5vw, 6rem); line-height: .98; margin: 0; overflow-wrap: anywhere; }
+h1 { font-size: clamp(1.85rem, 1rem + 3vw, 3.75rem); line-height: .98; margin: 0; overflow-wrap: anywhere; }
 h1 em { color: var(--berry); font-weight: normal; }
-.hero-copy > p:nth-of-type(2) { color: var(--muted); max-width: 30ch; margin: 1.4rem 0; }
-.hero-visual { position: relative; min-width: 0; }
-.hero img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+.hero-copy > p:nth-of-type(2) { color: var(--muted); max-width: 40ch; margin: .8rem 0; }
+.hero-visual { position: absolute; inset: 0 0 0 22%; }
+.hero-visual::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #f9e8e7 0%, #f9e8e7f0 15%, #f9e8e79c 31%, transparent 57%); }
+.hero img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 58%; }
 .button { display: inline-flex; align-items: center; justify-content: center; border: 0; min-height: 44px; background: var(--berry); color: white; font-weight: 650; border-radius: 50px; padding: .75rem 1.2rem; }
 .button:hover { background: #551c2d; }
 .floating-cart { position: fixed; z-index: 2; inset-inline: max(.75rem, env(safe-area-inset-left)) max(.75rem, env(safe-area-inset-right)); bottom: calc(.875rem + env(safe-area-inset-bottom)); width: max-content; margin-inline: auto; gap: .55rem; padding: .5rem .75rem .5rem .9rem; box-shadow: 0 4px 18px #4b20304d; }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(:has(#bag-dialog[open])) .floating-cart,
+  body:not(:has(#bag-dialog[open])) .bag-trigger {
+    animation: cart-breathe 5s ease-in-out 5s infinite;
+  }
+  .bag-trigger { position: relative; }
+  .bag-trigger, .floating-cart { overflow: hidden; }
+  body:not(:has(#bag-dialog[open])) :is(.bag-trigger,.floating-cart)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(112deg, transparent 37%, #fff9 48%, #fff 50%, #fff9 52%, transparent 63%) -115% 0 / 48% 100% no-repeat;
+    animation: cart-shine 5s ease-in-out 5s infinite;
+  }
+  body:not(:has(#bag-dialog[open])) :is(.bag-trigger,.floating-cart)::after {
+    content: "";
+    position: absolute;
+    top: .32rem;
+    right: .58rem;
+    width: .72rem;
+    height: .72rem;
+    pointer-events: none;
+    background: #fff;
+    filter: drop-shadow(0 0 3px #c86d98);
+    clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+    opacity: 0;
+    animation: cart-sparkle 5s ease-out 5s infinite;
+  }
+  @keyframes cart-shine {
+    0% { background-position: -100% 0; opacity: 0; }
+    8% { opacity: .75; }
+    29%, 100% { background-position: 210% 0; opacity: 0; }
+  }
+  @keyframes cart-sparkle {
+    0%, 8%, 30%, 100% { opacity: 0; scale: .45; }
+    16% { opacity: 1; scale: 1; }
+  }
+  @keyframes cart-breathe {
+    0%, 30%, 100% { scale: 1; }
+    15% { scale: 1.05; }
+  }
+}
 .floating-cart-count { display: inline-grid; place-items: center; min-width: 1.6rem; min-height: 1.6rem; padding-inline: .35rem; border-radius: 50px; background: #f9e8e7; color: var(--berry); font-size: .875rem; }
 .cart-icon { position: relative; flex: none; width: 19px; height: 19px; background: linear-gradient(currentColor, currentColor) 0 2px / 5px 1.5px no-repeat; }
 .cart-icon::before { content: ''; position: absolute; top: 4px; left: 4px; width: 13px; height: 9px; border: 1.5px solid currentColor; border-radius: 2px; transform: skew(-12deg); }
@@ -181,18 +233,18 @@ footer { display: flex; align-items: center; justify-content: space-between; fle
 footer p { color: var(--muted); margin: 0; }
 
 @media (max-width: 48rem) {
-  .header { min-height: 64px; }
-  .hero { grid-template-columns: 1fr; }
-  .hero-visual { aspect-ratio: 1.65; }
+
+  .hero-visual { position: relative; inset: auto; aspect-ratio: 2; grid-row: 1; }
+  .hero-visual::after { background: linear-gradient(0deg, #f9e8e7, transparent 36%); }
   .products { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 36rem) and (max-width: 48rem) and (max-height: 27rem) and (orientation: landscape) {
-  .hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hero-visual { aspect-ratio: auto; }
+  .hero-copy { width: 65%; }
+  .hero-visual { position: absolute; inset: 0 0 0 22%; aspect-ratio: auto; }
+  .hero-visual::after { background: linear-gradient(90deg, #f9e8e7, #f9e8e7d9 30%, transparent 66%); }
 }
 @media (max-width: 32rem) {
-  .header { grid-template-columns: minmax(0, 1fr) auto; gap: 0 .75rem; padding-top: .55rem; }
-  .header nav { grid-row: 2; grid-column: 1 / -1; }
+
   .search { width: 100%; }
   .product-actions .button { width: 100%; }
 }
@@ -248,7 +300,10 @@ footer p { color: var(--muted); margin: 0; }
 
 .collection-section { padding-top: clamp(1.6rem, 4vw, 3.2rem); scroll-margin-top: 1rem; }
 .collection-section h2 { font-size: clamp(1.7rem, 1.2rem + 2vw, 2.65rem); margin-bottom: .85rem; }
-.collection-rail { display: grid; grid-auto-columns: minmax(9rem, 1fr); grid-auto-flow: column; gap: clamp(.6rem, 2vw, 1.25rem); overflow-x: auto; padding: .25rem .25rem .65rem; scroll-snap-type: x proximity; }
+.collection-rail { display: grid; grid-auto-columns: minmax(9rem, 23%); grid-auto-flow: column; gap: clamp(.6rem, 2vw, 1.25rem); overflow-x: auto; padding: .25rem .25rem .65rem; scroll-snap-type: x proximity; }
+.collection-rail.is-looping { scroll-snap-type: none; scroll-behavior: auto; }
+.collection-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem 1rem; }
+.collection-motion { background:var(--paper); color:var(--berry); }
 .collection-card { min-width: 0; text-align: left; padding: 0; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 1rem; scroll-snap-align: start; overflow: hidden; }
 .collection-card:hover, .collection-card[aria-pressed="true"] { border-color: var(--berry); color: var(--berry); background: #fff0f4; }
 .collection-card span { display: block; padding: .55rem .75rem .65rem; font-weight: 650; }
@@ -292,6 +347,14 @@ footer p { color: var(--muted); margin: 0; }
 #bag-summary { position: sticky; bottom: 0; padding-block: .65rem; background: var(--paper); }
 #bag-summary .totals, #checkout-payment > .totals { padding: .65rem .8rem; border: 1px solid var(--line); border-radius: .75rem; background: white; }
 .coupon-fields { margin: .7rem 0; }
+.checkout-offers { margin:0 0 1rem; }
+.checkout-offers h3 { margin:0 0 .45rem; font-size:1rem; }
+#available-coupons { display:grid; gap:.45rem; }
+.coupon-offer { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:.2rem .7rem; width:100%; padding:.65rem .75rem; border:1px solid #e7c5d1; border-radius:.7rem; color:var(--berry); background:#fff0f5; text-align:left; }
+.coupon-offer-code { overflow-wrap:anywhere; }
+.coupon-offer-saving { grid-column:1; font-size:.88rem; color:var(--ink); }
+.coupon-offer-action { grid-column:2; grid-row:1 / span 2; font-weight:650; }
+.coupon-offer[aria-pressed="true"] { background:#f7dce7; border-color:var(--berry); }
 .coupon-fields label { font-size: .9rem; }
 #coupon-result { font-size: .9rem; margin-block: .35rem 0; }
 #coupon-result:empty { display: none; }
@@ -306,22 +369,58 @@ footer p { color: var(--muted); margin: 0; }
   .bag-row .quantity { justify-content: flex-start; }
   .detail-purchase { align-items: end; }
 }
+.shop-masthead { position: sticky; top: 0; z-index: 4; }
+.header-fade { background: linear-gradient(180deg, #f8d6e1, #fceaf0 62%, var(--paper)); box-shadow: 0 .35rem 1rem #76294112; }
+.header { display: grid; grid-template-columns: auto auto minmax(11rem, 1fr) auto; align-items: center; gap: .6rem clamp(.75rem, 2vw, 1.6rem); min-height: 74px; padding-block: .45rem; }
+.header nav { gap: 0 clamp(.6rem, 1.5vw, 1.2rem); font-weight: 650; font-size: .9rem; }
+.header .search { width: 100%; }
+.header-search { position: relative; min-width: 0; }
+.search-results { position: absolute; inset: calc(100% + .4rem) 0 auto; z-index: 1; max-height: min(52vh, 25rem); overflow: auto; padding: .35rem; background: var(--paper); border: 1px solid var(--line); border-radius: .8rem; box-shadow: 0 .6rem 1.4rem #4b20302b; }
+.search-result { display: flex; align-items: center; gap: .7rem; width: 100%; min-height: 58px; border: 0; border-radius: .55rem; padding: .4rem; background: transparent; text-align: start; color: var(--ink); }
+.search-result:hover, .search-result:focus-visible { background: #f9e8ee; }
+.search-result:focus-visible { outline-offset: -2px; }
+.search-result .photo { flex: 0 0 44px; width: 44px; height: 44px; aspect-ratio: 1; margin: 0; border-radius: .35rem; background-color: #f9e8e7; }
+.search-result-copy { display: grid; gap: .12rem; overflow-wrap: anywhere; }
+.search-result-copy small { color: var(--berry); }
+.search-results > p { margin: .5rem; color: var(--muted); }
+.header .search input { min-height: 44px; }
+.header-actions { display: flex; align-items: center; gap: .45rem; white-space: nowrap; }
+.header-account { font-size: .88rem; padding: .5rem .85rem; }
+#top, #shop, #collections, #delivery, #shop-heading { scroll-margin-top: 8rem; }
+@media (max-width: 1050px) {
+  .header { grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .5rem; }
+  .header nav { grid-column: 1 / -1; grid-row: 3; align-items: center; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+  .header-search { grid-column: 1 / -1; grid-row: 2; }
+  .header-actions { grid-column: 2; grid-row: 1; }
+  .shop-masthead .notice { padding-block: .3rem; font-size: .78rem; }
+  #top, #shop, #collections, #delivery, #shop-heading { scroll-margin-top: 12rem; }
+}
 </style>
   <link rel="stylesheet" href="/assets/motion.css">
   
   
 </head>
 <body>
+  <div class="shop-masthead">
   <div class="notice">Beauty is personal. Confidence makes it yours.</div>
   <div class="header-fade"><header class="header wrap">
     <a class="brand" href="#top"><i>Beauty</i> Hub</a>
     <nav aria-label="Main navigation">
-      <a href="#collections">Collections</a>
+      <a href="#collections">Categories</a>
+      <a href="#shop" id="browse-brands">Brands</a>
       <a href="#shop">Shop</a>
       <a href="#delivery">Delivery</a>
     </nav>
-    <button type="button" class="local bag-trigger" id="open-bag" aria-controls="bag-dialog">Cart <span id="bag-count">0</span></button>
+    <div class="header-search">
+      <label class="search"><span class="sr-only">Search Beauty Hub products</span><input type="search" id="search" placeholder="Search Beauty Hub" aria-controls="product-suggestions"></label>
+      <div id="product-suggestions" class="search-results" aria-label="Matching products" hidden></div>
+    </div>
+    <div class="header-actions">
+      <a class="button header-account" id="header-account" href="/login">Sign in</a>
+      <button type="button" class="local bag-trigger" id="open-bag" aria-controls="bag-dialog">Cart <span id="bag-count">0</span></button>
+    </div>
   </header></div>
+  </div>
   <button type="button" class="button floating-cart" id="floating-cart" aria-controls="bag-dialog" hidden>
     <span class="cart-icon" aria-hidden="true"></span>
     <span>View cart</span>
@@ -347,14 +446,16 @@ footer p { color: var(--muted); margin: 0; }
     </section>
 
     <section id="collections" class="collection-section" aria-labelledby="collection-heading" hidden>
-      <h2 id="collection-heading">Shop by category</h2>
+      <div class="collection-heading">
+        <h2 id="collection-heading">Shop by category</h2>
+        <button type="button" id="category-motion" class="local collection-motion" aria-controls="category-cards" hidden>Pause categories</button>
+      </div>
       <div id="category-cards" class="collection-rail"></div>
     </section>
 
     <section id="shop" class="shop" aria-labelledby="shop-heading">
       <div class="shop-header">
         <h2 id="shop-heading" tabindex="-1">Shop the collection</h2>
-        <label class="search"><span class="sr-only">Search products</span><input type="search" id="search" placeholder="Search products"></label>
       </div>
       <fieldset class="catalog">
         <legend class="sr-only">Filter products by category</legend>
@@ -524,6 +625,10 @@ footer p { color: var(--muted); margin: 0; }
       </div>
       <div id="checkout-payment" hidden>
         <p id="fulfillment-summary"></p>
+        <section class="checkout-offers" id="checkout-offers" aria-labelledby="checkout-offers-title" hidden>
+          <h3 id="checkout-offers-title">Eligible coupons</h3>
+          <div id="available-coupons"></div>
+        </section>
         <div class="coupon-fields">
           <label for="checkout-coupon">Coupon code</label>
           <div class="delivery-check-fields">

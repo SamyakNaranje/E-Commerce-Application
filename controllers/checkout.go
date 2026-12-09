@@ -18,25 +18,42 @@ type minimumDeliveryOrder int64
 func (amount minimumDeliveryOrder) Error() string {return fmt.Sprintf("Home delivery requires an order of at least ₹%.2f. Free shop pickup is available.",float64(amount)/100)}
 var errCheckout=errors.New("cart, address, coupon or stock invalid")
 var errCheckoutCoupon=errors.New("This coupon is no longer available. Clear it or try another code.")
+func couponDiscount(coupon models.Coupon, subtotal int64) (int64,error) {
+ if subtotal < coupon.MinimumSubtotalPaise {
+  return 0,fmt.Errorf("This coupon requires a shopping subtotal of at least ₹%.2f.",float64(coupon.MinimumSubtotalPaise)/100)
+ }
+ if coupon.DiscountPaise>0{return min(subtotal,coupon.DiscountPaise),nil}
+ if coupon.DiscountPercent<1 || coupon.DiscountPercent>100{return 0,errCheckoutCoupon}
+ return subtotal*coupon.DiscountPercent/100,nil
+}
+
 func (h Checkout) CouponPreview(c *gin.Context) {
  var in struct{Code string `json:"code" binding:"required,max=80"`}
  if c.ShouldBindJSON(&in)!=nil || strings.TrimSpace(in.Code)=="" {
   c.JSON(400,gin.H{"error":"Enter a coupon code."});return
  }
- code:=strings.ToUpper(strings.TrimSpace(in.Code))
- percent,err:=checkoutCouponPercent(h.DB.WithContext(c.Request.Context()),code)
- if errors.Is(err,gorm.ErrRecordNotFound)||errors.Is(err,errCheckout) {
-  c.JSON(404,gin.H{"error":"This coupon is invalid or expired."});return
- }
+ db:=h.DB.WithContext(c.Request.Context())
+ var coupon models.Coupon
+ err:=db.Where("code = ? AND active = ? AND expires_at > ?",strings.ToUpper(strings.TrimSpace(in.Code)),true,time.Now()).First(&coupon).Error
+ if errors.Is(err,gorm.ErrRecordNotFound){c.JSON(404,gin.H{"error":"This coupon is invalid or expired."});return}
  if err!=nil{catalogError(c,err);return}
- c.JSON(200,gin.H{"code":code,"percent":percent})
+ _,subtotal,err:=cartTotals(db,c.MustGet("user").(models.User))
+ if err!=nil{catalogError(c,err);return}
+ discount,err:=couponDiscount(coupon,subtotal)
+ if err!=nil{c.JSON(409,gin.H{"error":err.Error()});return}
+ c.JSON(200,gin.H{"code":coupon.Code,"percent":coupon.DiscountPercent,"discount_paise":discount,"fixed_discount_paise":coupon.DiscountPaise,"minimum_subtotal_paise":coupon.MinimumSubtotalPaise})
 }
 
-func checkoutCouponPercent(db *gorm.DB, code string) (int64,error) {
- var coupon models.Coupon
- if err:=db.Where("code = ? AND active = ? AND expires_at > ?",code,true,time.Now()).First(&coupon).Error;err!=nil{return 0,err}
- if coupon.DiscountPercent<1 || coupon.DiscountPercent>100{return 0,errCheckout}
- return coupon.DiscountPercent,nil
+func (h Checkout) AvailableCoupons(c *gin.Context) {
+ db:=h.DB.WithContext(c.Request.Context())
+ _,subtotal,err:=cartTotals(db,c.MustGet("user").(models.User))
+ if err!=nil{catalogError(c,err);return}
+ rows:=[]models.Coupon{}
+ if subtotal>0{
+  err=db.Where("active = ? AND expires_at > ? AND minimum_subtotal_paise <= ?",true,time.Now(),subtotal).Order("id DESC").Find(&rows).Error
+  if err!=nil{catalogError(c,err);return}
+ }
+ c.JSON(200,rows)
 }
 
 func (h Checkout) Options(c *gin.Context) { c.JSON(200,gin.H{"upi_available":upiAddress()!=""}) }
@@ -107,10 +124,12 @@ func (h Checkout) Place(c *gin.Context){
  var discount int64
  code:=strings.ToUpper(strings.TrimSpace(in.Coupon))
  if code!=""{
- percent,err:=checkoutCouponPercent(tx,code)
- if errors.Is(err,gorm.ErrRecordNotFound)||errors.Is(err,errCheckout){return errCheckoutCoupon}
+ var coupon models.Coupon
+ err:=tx.Clauses(clause.Locking{Strength:"SHARE"}).Where("code = ? AND active = ? AND expires_at > ?",code,true,time.Now()).First(&coupon).Error
+ if errors.Is(err,gorm.ErrRecordNotFound){return errCheckoutCoupon}
  if err!=nil{return err}
- discount=subtotal*percent/100
+ discount,err=couponDiscount(coupon,subtotal)
+ if err!=nil{return fmt.Errorf("%w: %s",errCheckoutCoupon,err.Error())}
  }
  total:=subtotal-discount+quote.Charge
  if in.Method=="upi" && total>0 && upiAddress()=="" {return errUPIUnavailable}
@@ -141,9 +160,9 @@ func (h Checkout) Place(c *gin.Context){
  c.JSON(200,order)
 }
 func (h Checkout) CreateCoupon(c *gin.Context){
- var in struct{Code string `json:"code" binding:"required,max=80"`;Percent int64 `json:"discount_percent" binding:"required,gte=1,lte=100"`;Expires time.Time `json:"expires_at" binding:"required"`}
- if c.ShouldBindJSON(&in)!=nil || !in.Expires.After(time.Now()) || strings.TrimSpace(in.Code)==""{c.JSON(400,gin.H{"error":"invalid coupon"});return}
- coupon:=models.Coupon{Code:strings.ToUpper(strings.TrimSpace(in.Code)),DiscountPercent:in.Percent,ExpiresAt:in.Expires,Active:true}
+ var in struct{Code string `json:"code" binding:"required,max=80"`;Percent int64 `json:"discount_percent" binding:"gte=0,lte=100"`;Fixed int64 `json:"discount_paise" binding:"gte=0,lte=1000000000"`;Minimum int64 `json:"minimum_subtotal_paise" binding:"gte=0,lte=1000000000"`;Expires time.Time `json:"expires_at" binding:"required"`}
+ if c.ShouldBindJSON(&in)!=nil || (in.Percent==0)==(in.Fixed==0) || !in.Expires.After(time.Now()) || strings.TrimSpace(in.Code)==""{c.JSON(400,gin.H{"error":"invalid coupon"});return}
+ coupon:=models.Coupon{Code:strings.ToUpper(strings.TrimSpace(in.Code)),DiscountPercent:in.Percent,DiscountPaise:in.Fixed,MinimumSubtotalPaise:in.Minimum,ExpiresAt:in.Expires,Active:true}
  if err:=h.DB.Create(&coupon).Error;err!=nil{catalogError(c,err);return};c.JSON(201,coupon)
 }
 func (h Checkout) Coupons(c *gin.Context){
