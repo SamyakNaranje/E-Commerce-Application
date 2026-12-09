@@ -20,7 +20,8 @@ const sessionTracker = (() => {
     if (response.status === 401 && deadline) {
       clearTimeout(timer);
       deadline = 0;
-      location.replace(loginPage + '?reason=inactive');
+      const result=await response.clone().json().catch(()=>null);
+      location.replace(loginPage+(result?.code==='session_inactive'?'?reason=inactive':''));
     } else {
       observe(response);
     }

@@ -55,7 +55,7 @@ func registerPages(r *gin.Engine, auth services.Auth) {
 	r.GET("/", func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
 		if token, err := c.Cookie("session"); err == nil {
-			if user, _, err := auth.Verify(token); err == nil {
+			if user, _, _, err := auth.Verify(c.Request.Context(), token); err == nil {
 				switch user.Role {
 				case "admin":
 					c.Redirect(http.StatusFound, "/admin")

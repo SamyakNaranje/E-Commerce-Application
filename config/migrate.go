@@ -10,6 +10,7 @@ import (
 func Migrate(db *gorm.DB) error {
 	if err := db.Set("gorm:table_options", "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin").AutoMigrate(
 		&models.User{},
+		&models.LoginSession{},
 		&models.Category{},
 		&models.Product{},
 		&models.ProductImage{},

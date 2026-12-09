@@ -14,16 +14,17 @@ func Authenticate(a services.Auth) gin.HandlerFunc {
  return func(c *gin.Context){
   raw,err:=c.Cookie("session")
   if err!=nil {c.AbortWithStatusJSON(http.StatusUnauthorized,gin.H{"error":"login required"});return}
-  u,claims,err:=a.Verify(raw)
+  u,claims,session,err:=a.Verify(c.Request.Context(),raw)
   if errors.Is(err,services.ErrSessionInactive) {
    c.SetSameSite(http.SameSiteStrictMode)
    c.SetCookie("session","",-1,"/","",os.Getenv("COOKIE_SECURE")!="false",true)
    slog.Info("Account logged out","user_id",u.ID,"role",u.Role,"reason","inactivity")
    c.AbortWithStatusJSON(http.StatusUnauthorized,gin.H{"error":"Due to inactivity, you have been logged out.","code":"session_inactive"});return
   }
-  if err!=nil {c.AbortWithStatusJSON(http.StatusUnauthorized,gin.H{"error":"invalid session"});return}
-  c.Header("X-Session-Idle-Until",strconv.FormatInt(claims.IdleUntil(u.Role).UnixMilli(),10))
-  c.Set("user",u);c.Set("session_claims",claims);c.Next()
+  if errors.Is(err,services.ErrInvalidSession) {c.AbortWithStatusJSON(http.StatusUnauthorized,gin.H{"error":"invalid session"});return}
+  if err!=nil {c.AbortWithStatusJSON(http.StatusServiceUnavailable,gin.H{"error":"unable to verify session"});return}
+  c.Header("X-Session-Idle-Until",strconv.FormatInt(session.IdleUntil.UnixMilli(),10))
+  c.Set("user",u);c.Set("session_claims",claims);c.Set("login_session",session);c.Next()
  }
 }
 func Admin(c *gin.Context){

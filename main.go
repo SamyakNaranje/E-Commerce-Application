@@ -17,6 +17,7 @@ import (
 	"github.com/SamyakNaranje/E-Commerce-Application/config"
 	"github.com/SamyakNaranje/E-Commerce-Application/controllers"
 	"github.com/SamyakNaranje/E-Commerce-Application/routes"
+	"github.com/SamyakNaranje/E-Commerce-Application/services"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 )
@@ -75,6 +76,7 @@ func main() {
 	jobContext, stopJobs := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stopJobs()
 	go controllers.RunUPIExpiry(jobContext, db)
+	go (services.Auth{DB: db}).RunSessionCleanup(jobContext)
 	const port = "8080"
 	bind := os.Getenv("BIND_ADDRESS")
 	if bind == "" {

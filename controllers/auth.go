@@ -76,20 +76,23 @@ func (a Auth) Login(c *gin.Context){
  cookie(c,token,age);c.JSON(200,gin.H{"message":"logged in"})
 }
 func (a Auth) Activity(c *gin.Context) {
+ session:=c.MustGet("login_session").(*models.LoginSession)
  claims:=c.MustGet("session_claims").(*services.Claims)
- user:=c.MustGet("user").(models.User)
- token,age,err:=claims.RefreshActivity(user.Role)
- if err!=nil {c.JSON(401,gin.H{"error":"invalid session"});return}
- c.Header("X-Session-Idle-Until",strconv.FormatInt(claims.IdleUntil(user.Role).UnixMilli(),10))
- cookie(c,token,age)
+ token,until,err:=a.Service.RenewSession(c.Request.Context(),session.ID,claims.ID)
+ if errors.Is(err,services.ErrSessionInactive){c.JSON(401,gin.H{"error":"Due to inactivity, you have been logged out.","code":"session_inactive"});return}
+ if errors.Is(err,services.ErrInvalidSession){c.JSON(401,gin.H{"error":"Invalid session."});return}
+ if err!=nil {c.JSON(503,gin.H{"error":"Unable to refresh the session. Please try again."});return}
+ c.Header("X-Session-Idle-Until",strconv.FormatInt(until.UnixMilli(),10))
+ if token!="" {cookie(c,token,0)}
  c.Status(http.StatusNoContent)
 }
 func (a Auth) Logout(c *gin.Context){
  if raw,err:=c.Cookie("session");err==nil {
-  if user,_,err:=a.Service.Verify(raw);err==nil {
-   c.Set("user",user)
-   slog.Info("Account logged out","user_id",user.ID,"role",user.Role,"reason","manual")
+  userID,err:=a.Service.RevokeSession(c.Request.Context(),raw)
+  if err!=nil && !errors.Is(err,services.ErrInvalidSession){
+   c.JSON(503,gin.H{"error":"Unable to log out. Please try again."});return
   }
+  if userID!=0{slog.Info("Account logged out","user_id",userID,"reason","manual")}
  }
  cookie(c,"",-1)
  c.JSON(200,gin.H{"message":"logged out"})
