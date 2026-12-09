@@ -98,7 +98,7 @@ func(h Delivery) Check(c *gin.Context){
   return
  }
  if err!=nil {c.JSON(503,gin.H{"error":err.Error()});return}
- c.JSON(200,gin.H{"serviceable":true,"charge_paise":quote.Charge,"distance_meters":quote.DistanceMeters,"minimum_order_paise":a.MinOrderPaise,"free_delivery_above_paise":a.FreeDeliveryAbovePaise})
+ c.JSON(200,gin.H{"serviceable":true,"charge_paise":homeDeliveryFee,"distance_meters":quote.DistanceMeters,"minimum_order_paise":a.MinOrderPaise,"free_delivery_above_paise":freeDeliveryThreshold})
 }
 func(h Delivery) Areas(c *gin.Context){
  rows:=[]models.DeliveryArea{}
@@ -129,3 +129,6 @@ func (h Delivery) Pickup(c *gin.Context) {
  }
  c.JSON(200,info)
 }
+
+const homeDeliveryFee = 4000
+const freeDeliveryThreshold = 100000

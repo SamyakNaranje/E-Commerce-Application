@@ -24,8 +24,8 @@ func TestIntegrationAuth(t *testing.T){
  w:=httptest.NewRecorder();r.ServeHTTP(w,req);return w
  }
  if w:=call("GET","/api/cart","","");w.Code!=401{t.Fatalf("anonymous cart: %d",w.Code)}
- if w:=call("POST","/api/auth/register",`{"name":"Integration","email":"integration@example.invalid","password":"041927"}`,"");w.Code!=201{t.Fatalf("register: %d %s",w.Code,w.Body)}
- w:=call("POST","/api/auth/login",`{"email":"integration@example.invalid","password":"041927"}`,"")
+ if w:=call("POST","/api/auth/register",`{"name":"Integration","email":"integration@example.invalid","password":"Qd@927"}`,"");w.Code!=201{t.Fatalf("register: %d %s",w.Code,w.Body)}
+ w:=call("POST","/api/auth/login",`{"email":"integration@example.invalid","password":"Qd@927"}`,"")
  if w.Code!=200{t.Fatalf("login: %d %s",w.Code,w.Body)}
  cookies:=w.Result().Cookies();if len(cookies)==0{t.Fatal("missing session cookie")}
  cookie:=cookies[0].Name+"="+cookies[0].Value

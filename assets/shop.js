@@ -71,7 +71,10 @@ async function api(path, method='GET', body) {
     headers:body?{'Content-Type':'application/json'}:{}, body:body?JSON.stringify(body):undefined});
   sessionTracker.observe(response);
   if (response.status===204) return;
-  const data = await response.json();
+  const payload = await response.text();
+  if (response.ok && !payload.trim()) return;
+  const isJSON=response.headers.get('Content-Type')?.includes('application/json');
+  const data = payload.trim() && (response.ok || isJSON) ? JSON.parse(payload) : {};
   if (!response.ok) {
     if (data.code==='session_inactive') {
       if (path==='/auth/me') $('message').textContent=data.error;
@@ -107,10 +110,35 @@ function clear(title, activeSection) {
 }
 function show(data,parent=panel){displayDetails(data,parent)}
 function money(p){return '₹'+(p/100).toFixed(2)}
+function passwordChecklist(input) {
+  const rules=[
+    ['Uppercase A–Z',v=>/[A-Z]/.test(v)],
+    ['Lowercase a–z',v=>/[a-z]/.test(v)],
+    ['Number 0–9',v=>/[0-9]/.test(v)],
+    ['Symbol @ # $ % & !',v=>/[@#$%&!]/.test(v)&&!(/[^A-Za-z0-9@#$%&!]/.test(v))],
+    ['6–15 characters',v=>v.length>=6&&v.length<=15]
+  ];
+  input.pattern='(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[@#$%&!])[A-Za-z0-9@#$%&!]{6,15}';
+  const list=document.createElement('ul');
+  list.className='password-checklist';
+  list.setAttribute('aria-label','Password requirements');
+  (input.closest('label')||input).after(list);
+  const items=rules.map(()=>el('li','',list));
+  function update(){
+    rules.forEach(([label,check],i)=>{
+      const ok=check(input.value);
+      items[i].classList.toggle('met',ok);
+      items[i].textContent=(ok?'✓ ':'● ')+label;
+    });
+  }
+  input.addEventListener('input',update);
+  input.addEventListener('change',update);
+  input.form.addEventListener('reset',()=>queueMicrotask(update));
+  update();
+}
+for(const id of ['register-password','reset-password'])passwordChecklist($(id));
+
 function form(fields,submit,parent=panel){const f=el('form','',parent);for(const [name,type] of fields){const i=el('input','',f);i.name=name;i.type=type;i.placeholder=name;i.required=true;if(type==='number')i.step='any'}el('button','Submit',f);f.onsubmit=e=>{e.preventDefault();run(()=>submit(Object.fromEntries(new FormData(f))))};return f}
-let catalogSequence=0,catalogPage=1;
-async function catalog(){clear('Products');catalogPage=1;const f=form([['search','text']],()=>catalogSearch(f.elements.search.value));f.id='catalog-filters';const search=f.elements.search;search.required=false;search.maxLength=200;search.placeholder='Search products';const list=el('datalist','',f);list.id='account-suggestions';search.setAttribute('list',list.id);function select(id,options){const s=el('select','',f);s.id=id;s.setAttribute('aria-label',id);for(const [v,t] of options){const o=el('option',t,s);o.value=v}return s}const sel=select('category-filter',[['','All categories']]);for(const cat of await api('/categories')){const opt=el('option',cat.name,sel);opt.value=cat.id}for(const [id,label] of [['min_price','Minimum price (₹)'],['max_price','Maximum price (₹)']]){const i=el('input','',f);i.id=id;i.type='number';i.min='0';i.max='10000000';i.step='0.01';i.placeholder=label;i.setAttribute('aria-label',label)}select('min_rating',[['','Any rating'],['4','4 stars & above'],['3','3 stars & above'],['2','2 stars & above'],['1','1 star & above']]);select('sort',[['newest','Newest'],['price_asc','Price low to high'],['price_desc','Price high to low'],['rating','Highest rated'],['name','Name A–Z']]);select('in_stock',[['','All stock'],['true','In stock only']]);let timer;function schedule(){clearTimeout(timer);catalogSequence++;catalogPage=1;timer=setTimeout(()=>{if(f.isConnected)run(()=>catalogSearch(search.value))},300)}search.oninput=schedule;f.onchange=schedule;f.onsubmit=e=>{e.preventDefault();clearTimeout(timer);catalogPage=1;run(()=>catalogSearch(search.value))};btn('Reset filters',()=>{f.reset();schedule()},f);await catalogSearch('')}
-async function catalogSearch(search){const f=$('catalog-filters');if(!f||!f.reportValidity())return;const id=++catalogSequence;const q=new URLSearchParams({search,category_id:$('category-filter').value,page:String(catalogPage)});for(const k of ['min_rating','sort','in_stock'])if($(k).value)q.set(k,$(k).value);const min=$('min_price').value,max=$('max_price').value;if(min&&max&&Number(min)>Number(max))throw Error('Minimum price cannot exceed maximum price');for(const k of ['min_price','max_price'])if($(k).value)q.set(k,String(Math.round(Number($(k).value)*100)));const d=await api('/products?'+q);if(id!==catalogSequence||!f.isConnected)return;panel.querySelector('.grid')?.remove();$('catalog-pager')?.remove();const list=$('account-suggestions');list.replaceChildren();if(search.trim().length>=2)for(const name of [...new Set(d.items.map(p=>p.name))].slice(0,8)){const o=el('option','',list);o.value=name}const pager=el('div','');pager.id='catalog-pager';el('p',d.total+' products • Page '+catalogPage,pager);btn('Previous',()=>{catalogPage--;return catalogSearch(search)},pager).disabled=catalogPage<=1;btn('Next',()=>{catalogPage++;return catalogSearch(search)},pager).disabled=catalogPage*20>=d.total;const grid=el('div','');if(!d.items.length)el('p','No matching products. Try changing your filters.',grid);grid.className='grid';for(const p of d.items){const a=el('article','',grid);el('h3',p.name,a);el('p',p.description,a);el('p',money(p.price_paise),a);btn('Add to cart',async()=>{await api('/cart/'+p.id+'/increment','POST',{quantity:1});$('message').textContent='Added to cart'},a);btn('Details',async()=>{clear(p.name);const d=await api('/products/'+p.id);el('p',d.product.description);el('p',money(d.product.price_paise));el('p',d.available?'In stock':'Out of stock');for(const x of d.images){try{const u=new URL(x.URL,location.origin);if(u.origin===location.origin||u.protocol==='https:'||x.URL.startsWith('data:image/jpeg;base64,')){const img=el('img','');img.src=u.href;img.alt=p.name;img.style.maxWidth='100%'}}catch{}}btn('Reviews',()=>reviews(p.id));btn('Back to shop',catalog)},a);btn('Reviews',()=>reviews(p.id),a);btn('Wishlist',async()=>{await api('/wishlist/'+p.id,'PUT');$('message').textContent='Saved'},a)}}
 async function cart(){clear('Cart');const d=await api('/cart');for(const x of d.items){const a=el('article',x.product.name+' — '+money(x.subtotal_paise)+(x.available?'':' (Unavailable)'));btn('−',async()=>{await api('/cart/'+x.product.id,x.quantity===1?'DELETE':'PUT',x.quantity===1?undefined:{quantity:x.quantity-1});await cart()},a);el('span',' '+x.quantity+' ',a);btn('+',async()=>{await api('/cart/'+x.product.id+'/increment','POST',{quantity:1});await cart()},a);btn('Remove',async()=>{await api('/cart/'+x.product.id,'DELETE');await cart()},a)}el('h3','Available total: '+money(d.available_total_paise));btn('Checkout',checkout)}
 function checkout(){location.assign('/?checkout=1')}
 async function payment(id) {
@@ -152,7 +180,7 @@ function invoiceForeground(hex) {
 function renderInvoiceDesign(doc, paper) {
   const banner=el('header','',paper);
   el('strong',doc.Seller,banner);
-  el('p','Paid invoice / '+doc.Number,banner);
+  el('p',doc.Title+' / '+doc.Number,banner);
   const content=el('div','',paper);
   content.className='invoice-preview-content';
   const facts=el('dl','',content);
@@ -236,33 +264,6 @@ async function editInvoiceDesign(id) {
   refresh();
 }
 
-function requestReturn(id, items, parent) {
-  if(!items.length) return;
-  const editor=el('form','',parent);
-  const picker=el('select','',el('label','Product to return',editor));
-  picker.name='item';
-  picker.required=true;
-  const placeholder=el('option','Select an item',picker);
-  placeholder.value='';
-  for(const item of items) {
-    const option=el('option',item.ProductName+' × '+item.Quantity,picker);
-    option.value=String(item.id);
-  }
-  const reason=el('textarea','',el('label','Reason for return',editor));
-  reason.name='reason';
-  reason.required=true;
-  reason.maxLength=500;
-  el('button','Request return',editor).type='submit';
-  editor.onsubmit=event=>{
-    event.preventDefault();
-    run(async()=>{
-      await api('/returns','POST',{order_item_id:Number(picker.value),reason:reason.value});
-      await orderDetails(id);
-      $('message').textContent='Your return request was submitted.';
-    });
-  };
-}
-
 async function orderDetails(id) {
   clear('Order #'+id,'Orders');
   const view=el('div','');
@@ -285,9 +286,7 @@ async function orderDetails(id) {
       el('li',orderStatusLabel(event.ToStatus,detail.order.Fulfillment)+' · '+new Date(event.created_at).toLocaleString('en-IN'),times);
     }
   }
-  if(detail.payment.Status==='paid') orderInvoiceLinks(id,view);
-  const allowed=new Set(detail.returnable_item_ids||[]);
-  requestReturn(id,(detail.order.Items||[]).filter(item=>allowed.has(item.id)),view);
+  orderInvoiceLinks(id,view);
 }
 
 async function orders(page=1) {
@@ -363,6 +362,12 @@ async function wishlist() {
   }
 }
 async function report(title,path){await recordList(title,path)}
+function updateAccountGreeting() {
+  const heading=document.querySelector('.account-header h1');
+  const name=user.name?.trim();
+  heading.textContent=name?'Hello, '+name+'!':'Hello!';
+  heading.classList.add('account-greeting');
+}
 async function init() {
   try { user = await api('/auth/me'); }
   catch (error) {
@@ -380,6 +385,7 @@ async function init() {
   const isCustomer = !isAdmin && !isExecutive;
   const home = isAdmin ? '/admin' : isExecutive ? '/delivery-executive' : '/account';
   document.querySelector('.account-header a').hidden=isAdmin || isExecutive;
+  if(isCustomer && location.pathname==='/account') updateAccountGreeting();
   if (isCustomer && resumeCheckout) {
     location.replace('/?checkout=1');
     return;
@@ -396,14 +402,27 @@ async function init() {
     location.replace(home);
     return;
   }
-$('auth').hidden=true;$('app').hidden=false;const n=$('nav');n.replaceChildren();$('app').classList.add('account-layout');n.classList.add('account-menu');n.setAttribute('aria-label',isAdmin?'Admin navigation':isExecutive?'Delivery executive navigation':'My Account navigation');if(isCustomer)for(const [label,fn] of [['My Account',profile],['Shop',catalog],['Cart',cart],['My Wishlist',wishlist],['Addresses',addresses],['Orders',orders],['Notifications',notifications],['Returns',()=>report('Returns','/returns')],['Refunds',()=>report('Refunds','/refunds')]])btn(label,fn,n);if(isAdmin){for(const [label,path] of [['Dashboard','/admin/dashboard'],['Inventory','/admin/inventory'],['Admin orders','/admin/orders'],['Payments','/admin/payments'],['Customers','/admin/customers'],['Sales','/admin/reports/sales'],['Admin returns','/admin/returns'],['Admin refunds','/admin/refunds'],['Admin reviews','/admin/reviews'],['Delivery areas','/admin/delivery-areas'],['Coupons','/admin/coupons']])btn(label,()=>label==='Dashboard'?dashboardView():label==='Inventory'?inventoryMenu():report(label,path),n);btn('Delivery executives',deliveryExecutiveAdmin,n);btn('Manage shop',adminActions,n);const a=el('a','Orders CSV',n);a.href='/api/admin/reports/orders.csv'}if(isExecutive)btn('Assigned deliveries',executiveOrders,n);btn('Change password',changePassword,n);btn('Logout',async()=>{await sessionTracker.clear();await api('/auth/logout','POST');location.replace('/login')},n);if(isAdmin)await dashboardView();else if(isExecutive)await executiveOrders();else {const view=new URLSearchParams(location.search).get("view");if(view==="orders")await orders();else if(view==="notifications")await notifications();else await profile()}}
-async function executiveOrders(page=1) {
-  clear('Assigned deliveries');
-  const view=el('div','');
-  btn('Refresh',()=>executiveOrders(page),view);
+$('auth').hidden=true;$('app').hidden=false;const n=$('nav');n.replaceChildren();$('app').classList.add('account-layout');n.classList.add('account-menu');n.setAttribute('aria-label',isAdmin?'Admin navigation':isExecutive?'Delivery executive navigation':'My Account navigation');if(isCustomer)for(const [label,fn] of [['My Account',profile],['Cart',cart],['My Wishlist',wishlist],['Addresses',addresses],['Orders',orders],['Notifications',notifications],['Refunds',()=>report('Refunds','/refunds')]])btn(label,fn,n);if(isAdmin){for(const [label,path] of [['Dashboard','/admin/dashboard'],['Inventory','/admin/inventory'],['Admin orders','/admin/orders'],['Payments','/admin/payments'],['Customers','/admin/customers'],['Sales','/admin/reports/sales'],['Admin refunds','/admin/refunds'],['Admin reviews','/admin/reviews'],['Delivery areas','/admin/delivery-areas'],['Coupons','/admin/coupons']])btn(label,()=>label==='Dashboard'?dashboardView():label==='Inventory'?inventoryMenu():report(label,path),n);btn('Delivery executives',deliveryExecutiveAdmin,n);btn('Manage shop',adminActions,n);const a=el('a','Orders CSV',n);a.href='/api/admin/reports/orders.csv'}if(isExecutive)btn('Open delivery orders',executiveOrders,n);if(!isCustomer)btn('Change password',changePassword,n);btn('Logout',async()=>{await sessionTracker.clear();await api('/auth/logout','POST');location.replace('/login')},n);if(isAdmin && new URLSearchParams(location.search).get('view')==='delivery-executives')await deliveryExecutiveAdmin();else if(isAdmin)await dashboardView();else if(isExecutive)await executiveOrders();else {const view=new URLSearchParams(location.search).get("view");if(view==="orders")await orders();else if(view==="notifications")await notifications();else await profile()}}
+async function executiveOrders(page=1, previousView, previousData) {
+  if(previousView){
+    if(!previousView.isConnected)return;
+    if(document.hidden){setTimeout(()=>run(()=>executiveOrders(page,previousView,previousData)),5000);return;}
+  }
+  if(!previousView)clear('Open delivery orders');
+  const view=previousView||el('div','');
+  if(!previousView)btn('Refresh',()=>executiveOrders(page),view);
   const data=await api('/delivery-executive/orders?page='+page);
   if(!view.isConnected)return;
-  if(!data.items.length)el('p','You have no assigned deliveries.',view);
+  const snapshot=JSON.stringify(data);
+  setTimeout(()=>run(()=>executiveOrders(page,view,snapshot)),5000);
+  if(previousView && previousData===snapshot)return;
+  if(previousView){view.replaceChildren();btn('Refresh',()=>executiveOrders(page),view);}
+  if(!view.isConnected)return;
+  if(location.hostname==='127.0.0.1' && location.port==='4200'){
+    const link=el('a','Open the current local delivery dashboard',view);
+    link.href='http://127.0.0.1:8080/delivery-executive';
+  }
+  if(!data.items.length)el('p','No open delivery orders.',view);
   for(const order of data.items) {
     const card=el('article','',view);
     el('h3','Order #'+order.id,card);
@@ -411,7 +430,7 @@ async function executiveOrders(page=1) {
     el('p',order.delivery_address,card);
     const paid=order.payment_status==='paid';
     let paymentLabel=paid?'✓ Payment done':'Payment '+order.payment_status;
-    if(order.cash_due) {
+    if(order.mine && order.cash_due) {
       paymentLabel=['shipped','delivered'].includes(order.status)&&!order.can_mark_payment?'Payment pending · Admin review':'Payment pending · Cash to collect: '+money(order.amount_paise);
     }
     const paymentState=el('p',paymentLabel,card);
@@ -428,7 +447,17 @@ async function executiveOrders(page=1) {
       return button;
     };
     const route='/delivery-executive/orders/'+order.id;
-    if(order.status==='packed')
+    if(!order.mine){
+      if(order.unassigned && order.status==='packed')action('Accept order',()=>api(route+'/accept','PUT'));
+      else el('p',order.unassigned?'Awaiting packing':'Assigned to another executive',card);
+      continue;
+    }
+    if(order.status==='packed' && order.assignment_pending){
+      const notice=el('p','Admin assigned order #'+order.id+' to you · '+money(order.amount_paise)+'. Please accept this order for delivery.',card);
+      notice.className='delivery-payment-badge';
+      notice.setAttribute('role','status');
+      action('Accept assigned order',()=>api(route+'/accept','PUT'));
+    } else if(order.status==='packed')
       action('Mark dispatched',()=>api(route+'/status','PUT',{status:'shipped'}));
     if(order.can_mark_payment)
       action('Mark payment done',()=>api(route+'/cash-payment','PUT'),'Confirm receipt of '+money(order.amount_paise)+' in cash?');
@@ -481,7 +510,6 @@ $('register').onsubmit=event=>{
 };
 if($('confirm-reset').hidden) init().catch(e=>{$('message').textContent=e.message});
 
-async function reviews(id){clear('Product reviews');const d=await api('/products/'+id+'/reviews');el('h3',d.average_rating.toFixed(1)+' / 5 ('+d.total+' reviews)');for(const r of d.items)el('article',r.rating+' / 5 — '+r.comment);form([['rating','number'],['comment','text']],async v=>{await api('/products/'+id+'/review','PUT',{rating:Number(v.rating),comment:v.comment});await reviews(id)});btn('Delete my review',async()=>{await api('/products/'+id+'/review','DELETE');await reviews(id)})}
 function adminActions(){clear('Manage shop');
  const staff=el('article','');
  el('h3','Create admin account',staff);
@@ -491,6 +519,7 @@ function adminActions(){clear('Manage shop');
    $('message').textContent='Admin account created.';
  },staff);
  Object.assign(createAdmin.elements.password,{placeholder:'Password (6–15 characters: A–Z, a–z, 0–9, @ # $ % & !)',minLength:6,maxLength:15,pattern:"[A-Za-z0-9@#$%&!]{6,15}",autocomplete:'new-password'});
+ passwordChecklist(createAdmin.elements.password);
  createAdmin.querySelector('button').textContent='Create admin account';
  const action=(title,fields,fn)=>{const a=el('article','');el('h3',title,a);form(fields,async v=>{await fn(v);$('message').textContent='Saved successfully'},a)};
  action('Add product image',[['id','number'],['url','url']],v=>api('/admin/products/'+v.id+'/images','POST',{url:v.url}));
@@ -499,7 +528,6 @@ function adminActions(){clear('Manage shop');
  action('Deactivate product',[['id','number']],v=>api('/admin/products/'+v.id,'DELETE'));
  action('Update category',[['id','number'],['name','text']],v=>api('/admin/categories/'+v.id,'PUT',{name:v.name}));
  action('Shipment',[['id','number'],['courier','text'],['tracking_number','text'],['expected_delivery','datetime-local']],v=>api('/admin/orders/'+v.id+'/shipment','PUT',{courier:v.courier,tracking_number:v.tracking_number,expected_delivery:new Date(v.expected_delivery).toISOString()}));
- action('Return decision',[['id','number'],['status','text'],['note','text'],['restock','text'],['reference','text']],v=>api('/admin/returns/'+v.id+'/status','PUT',{status:v.status,note:v.note,restock:v.restock==='true',reference:v.reference==='-'?'':v.reference}));
  action('Disable coupon',[['id','number']],v=>api('/admin/coupons/'+v.id,'DELETE'));
  action('Update delivery area',[['id','number'],['postal_code','text'],['charge_paise','number'],['minimum_order_paise','number'],['free_delivery_above_paise','number'],['active','text']],v=>api('/admin/delivery-areas/'+v.id,'PUT',{postal_code:v.postal_code,charge_paise:Number(v.charge_paise),minimum_order_paise:Number(v.minimum_order_paise),free_delivery_above_paise:Number(v.free_delivery_above_paise),active:v.active==='true'}));
  action('Create category',[['name','text']],v=>api('/admin/categories','POST',v));

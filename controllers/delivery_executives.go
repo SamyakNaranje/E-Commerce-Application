@@ -62,6 +62,43 @@ func (h Orders) CreateDeliveryExecutive(c *gin.Context) {
 	c.Status(201)
 }
 
+func (h Orders) DeleteDeliveryExecutive(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		c.JSON(400, gin.H{"error": "Invalid executive ID."})
+		return
+	}
+	err = h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		var user models.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND role = ?", id, "delivery_executive").First(&user).Error; err != nil {
+			return err
+		}
+		if !user.Active {
+			return nil
+		}
+		var open int64
+		if err := tx.Model(&models.Order{}).Where("delivery_executive_id = ? AND status IN ?", id, []string{"packed", "shipped"}).Count(&open).Error; err != nil {
+			return err
+		}
+		if open > 0 {
+			return errOrderState
+		}
+		if err := tx.Model(&user).Updates(map[string]interface{}{"active": false, "session_version": gorm.Expr("session_version + 1")}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&models.AuditLog{UserID: shoppingUser(c), Action: "delivery_executive_removed", Resource: fmt.Sprintf("user:%d", id)}).Error
+	})
+	if errors.Is(err, errOrderState) {
+		c.JSON(409, gin.H{"error": "Reassign packed orders and complete dispatched deliveries before deleting this account."})
+		return
+	}
+	if err != nil {
+		catalogError(c, err)
+		return
+	}
+	c.Status(204)
+}
+
 func (h Orders) AssignDeliveryExecutive(c *gin.Context) {
 	var in struct {
 		ExecutiveID uint64 `json:"executive_id" binding:"required"`
@@ -79,14 +116,14 @@ func (h Orders) AssignDeliveryExecutive(c *gin.Context) {
 			return errOrderState
 		}
 		var executive models.User
-		err := tx.Select("id").Where("id = ? AND role = ? AND active = ?", in.ExecutiveID, "delivery_executive", true).First(&executive).Error
+		err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id").Where("id = ? AND role = ? AND active = ?", in.ExecutiveID, "delivery_executive", true).First(&executive).Error
 		if err != nil {
 			return err
 		}
 		if order.DeliveryExecutiveID != nil && *order.DeliveryExecutiveID == executive.ID {
 			return nil
 		}
-		if err := tx.Model(&order).Update("delivery_executive_id", executive.ID).Error; err != nil {
+		if err := tx.Model(&order).Updates(map[string]interface{}{"delivery_executive_id": executive.ID, "assignment_pending": order.Status == "packed"}).Error; err != nil {
 			return err
 		}
 		return tx.Create(&models.AuditLog{UserID: shoppingUser(c), Action: "delivery_assigned", Resource: fmt.Sprintf("order:%d executive:%d", order.ID, executive.ID)}).Error
@@ -102,15 +139,50 @@ func (h Orders) AssignDeliveryExecutive(c *gin.Context) {
 	c.Status(204)
 }
 
+func (h Orders) AcceptDelivery(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		c.JSON(400, gin.H{"error": "Invalid order."})
+		return
+	}
+	uid := shoppingUser(c)
+	err = h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		var staff models.User
+		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ? AND active = ? AND role = ?", uid, true, "delivery_executive").First(&staff).Error; err != nil {
+			return err
+		}
+		result := tx.Model(&models.Order{}).Where("id = ? AND fulfillment = 'delivery' AND status = 'packed' AND (delivery_executive_id IS NULL OR (delivery_executive_id = ? AND assignment_pending = TRUE))", id, uid).Updates(map[string]interface{}{"delivery_executive_id": uid, "assignment_pending": false})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errOrderState
+		}
+		return tx.Create(&models.AuditLog{UserID: uid, Action: "delivery_accepted", Resource: fmt.Sprintf("order:%d", id)}).Error
+	})
+	if errors.Is(err, errOrderState) {
+		c.JSON(409, gin.H{"error": "This order is no longer available. Refresh the list."})
+		return
+	}
+	if err != nil {
+		catalogError(c, err)
+		return
+	}
+	c.Status(204)
+}
+
 type executiveOrder struct {
-	ID              uint64    `json:"id"`
-	CreatedAt       time.Time `json:"created_at"`
-	Status          string    `json:"status"`
-	DeliveryAddress string    `json:"delivery_address"`
-	AmountPaise     int64     `json:"amount_paise"`
-	CashDue         bool      `json:"cash_due"`
-	PaymentStatus   string    `json:"payment_status"`
-	CanMarkPayment  bool      `json:"can_mark_payment"`
+	AssignmentPending bool      `json:"assignment_pending"`
+	Mine              bool      `json:"mine"`
+	Unassigned        bool      `json:"unassigned"`
+	ID                uint64    `json:"id"`
+	CreatedAt         time.Time `json:"created_at"`
+	Status            string    `json:"status"`
+	DeliveryAddress   string    `json:"delivery_address"`
+	AmountPaise       int64     `json:"amount_paise"`
+	CashDue           bool      `json:"cash_due"`
+	PaymentStatus     string    `json:"payment_status"`
+	CanMarkPayment    bool      `json:"can_mark_payment"`
 }
 
 func (h Orders) ExecutiveOrders(c *gin.Context) {
@@ -121,7 +193,7 @@ func (h Orders) ExecutiveOrders(c *gin.Context) {
 	}
 	q := h.DB.WithContext(c.Request.Context()).Table("orders").
 		Joins("JOIN payments ON payments.order_id = orders.id").
-		Where("orders.delivery_executive_id = ? AND orders.fulfillment = ?", shoppingUser(c), "delivery")
+		Where("orders.fulfillment = ? AND orders.status IN ?", "delivery", []string{"pending", "confirmed", "packed", "shipped"})
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		catalogError(c, err)
@@ -129,11 +201,12 @@ func (h Orders) ExecutiveOrders(c *gin.Context) {
 	}
 	rows := []executiveOrder{}
 	const cashDue = "(payments.method='cod' AND payments.status='pending' AND payments.amount_paise>0)"
-	err = q.Select("orders.id, orders.created_at, orders.status, orders.delivery_address, payments.amount_paise, payments.status AS payment_status, "+cashDue+
-		" AS cash_due, ("+cashDue+" AND orders.status='shipped' AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE resource=CONCAT('order:',orders.id) AND action IN ?)) AS can_mark_payment",
-		[]string{"cod_payment_received", "cod_payment_reopened"}).
-		Order("CASE orders.status WHEN 'shipped' THEN 0 WHEN 'packed' THEN 1 ELSE 2 END, orders.id DESC").
+	err = q.Select("orders.id, orders.created_at, orders.status, orders.assignment_pending, orders.delivery_executive_id IS NULL AS unassigned, COALESCE(orders.delivery_executive_id = ?,false) AS mine, CASE WHEN orders.delivery_executive_id = ? THEN orders.delivery_address ELSE '' END AS delivery_address, payments.amount_paise, payments.status AS payment_status, "+cashDue+
+		" AS cash_due, ("+cashDue+" AND orders.status='shipped' AND orders.delivery_executive_id = ? AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE resource=CONCAT('order:',orders.id) AND action IN ?)) AS can_mark_payment",
+		shoppingUser(c), shoppingUser(c), shoppingUser(c), []string{"cod_payment_received", "cod_payment_reopened"}).
+		Order(clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN orders.assignment_pending AND orders.delivery_executive_id = ? THEN 0 ELSE 1 END, CASE orders.status WHEN 'shipped' THEN 0 WHEN 'packed' THEN 1 ELSE 2 END, orders.id DESC", Vars: []interface{}{shoppingUser(c)}}}).
 		Limit(10).Offset((page - 1) * 10).Scan(&rows).Error
+
 	if err != nil {
 		catalogError(c, err)
 		return

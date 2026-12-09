@@ -33,11 +33,12 @@ func(h Dashboard) Summary(c *gin.Context){
  for _,v:=range []struct{key string;model interface{};where string}{
  {"customers",&models.User{},"role = 'customer'"},
  {"orders",&models.Order{},"1=1"},
+ {"orders_to_confirm",&models.Order{},confirmQueue},
+ {"orders_to_pack",&models.Order{},packingQueue},
  {"pending_orders",&models.Order{},"status = 'pending'"},
  {"pending_payments",&models.Payment{},"status IN ('pending','submitted')"},
  {"low_stock",&models.Inventory{},"quantity BETWEEN 1 AND 9 AND product_id IN (SELECT id FROM products WHERE active = TRUE)"},
  {"out_of_stock",&models.Inventory{},"quantity = 0 AND product_id IN (SELECT id FROM products WHERE active = TRUE)"},
- {"pending_returns",&models.ReturnRequest{},"status = 'pending'"},
  {"pending_refunds",&models.Refund{},"status = 'pending'"},
  }{
  var n int64

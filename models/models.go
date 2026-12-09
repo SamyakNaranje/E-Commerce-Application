@@ -109,6 +109,7 @@ type Order struct {
  TotalPaise int64 `gorm:"check:total_paise >= 0"`
  Fulfillment string `gorm:"size:12;not null;default:delivery"`
  DeliveryDistanceMeters int
+ AssignmentPending bool `gorm:"not null;default:false" json:"assignment_pending"`
  DeliveryExecutiveID *uint64 `gorm:"index" json:"delivery_executive_id,omitempty"`
  DeliveryAddress string `gorm:"not null"`
  Items []OrderItem

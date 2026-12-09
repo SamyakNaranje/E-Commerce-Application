@@ -118,6 +118,7 @@ function profileRow(parent, title, detail) {
 }
 
 async function profile() {
+  updateAccountGreeting();
   clear('My Account');
   const view=el('div','');
   view.className='profile-grid';
@@ -128,6 +129,7 @@ async function profile() {
   displayDetails({name:user.name,email:user.email||'Not added','mobile number':user.phone||'Not added','customer type':user.customer_type==='wholesale'?(user.wholesale_approved?'Wholesale · Approved':'Wholesale · Awaiting approval'):'Retail'},info);
   let currentPhoto='';
   btn('Edit profile',()=>editProfile(info,currentPhoto),info);
+  btn('Change password',changePassword,info);
   const loadPhoto=api('/auth/profile').then(data=>{
     currentPhoto=data.photo;
     if(info.isConnected)showProfileAvatar(avatar,user.profile_avatar,currentPhoto,user.name);
@@ -162,14 +164,15 @@ async function profile() {
 }
 
 function changePassword() {
-  clear('Change password');
+  clear('Change password',user.role==='customer'?'My Account':undefined);
+  if(user.role==='customer')btn('Back to profile',profile);
   const editor=el('form','');
   editor.className='profile-editor';
   const current=el('input','',el('label','Current password',editor));
   Object.assign(current,{type:'password',autocomplete:'current-password',required:true,maxLength:72});
   const next=el('input','',el('label','New password',editor));
   Object.assign(next,{type:'password',autocomplete:'new-password',required:true,minLength:6,maxLength:15,pattern:"[A-Za-z0-9@#$%&!]{6,15}"});
-  el('small','Use 6 to 15 characters from A–Z, a–z, 0–9 and @ # $ % & !.',editor);
+  passwordChecklist(next);
   const submit=el('button','Change password',editor);
   submit.type='submit';
   editor.onsubmit=event=>{

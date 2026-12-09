@@ -4,7 +4,6 @@ import (
  "errors"
  "fmt"
  "strconv"
- "time"
  "github.com/gin-gonic/gin"
  "gorm.io/gorm"
  "gorm.io/gorm/clause"
@@ -13,6 +12,9 @@ import (
 )
 type Orders struct{DB *gorm.DB}
 var errOrderState=errors.New("invalid order transition")
+const confirmQueue = "orders.status = 'pending' AND EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND (p.status = 'paid' OR (p.method = 'cod' AND p.status = 'pending')))"
+const packingQueue = "orders.status = 'confirmed' AND orders.fulfillment = 'delivery'"
+
 func (h Orders) list(c *gin.Context,admin bool){
  page,e:=strconv.Atoi(c.DefaultQuery("page","1"))
  if e!=nil || page<1 || page>100000{c.JSON(400,gin.H{"error":"invalid page"});return}
@@ -25,6 +27,12 @@ func (h Orders) list(c *gin.Context,admin bool){
   q=q.Where("user_id = ?",id)
  }
  if s:=c.Query("status");s!=""{q=q.Where("status = ?",s)}
+ if admin {
+  switch c.Query("queue"){
+  case "confirm": q=q.Where(confirmQueue)
+  case "pack_delivery": q=q.Where(packingQueue)
+  }
+ }
  if admin && c.Query("today")=="true" {
   today:=shopToday()
   q=q.Where("created_at >= ? AND created_at < ?",today.UTC(),today.AddDate(0,0,1).UTC())
@@ -67,7 +75,7 @@ func (h Orders) list(c *gin.Context,admin bool){
  result:=make([]customerOrder,0,len(rows))
  for _,row:=range rows {
   status:=statuses[row.ID]
-  result=append(result,customerOrder{Order:row,PaymentStatus:status,CanCancel:allowedOrderTransition(row.Status,"cancelled","",status,false),CanInvoice:status=="paid"})
+  result=append(result,customerOrder{Order:row,PaymentStatus:status,CanCancel:allowedOrderTransition(row.Status,"cancelled","",status,false),CanInvoice:status!=""})
  }
  c.JSON(200,gin.H{"items":result,"total":total,"page":page})
 }
@@ -83,20 +91,6 @@ func(h Orders) detail(c *gin.Context,admin bool){
  history:=[]models.OrderEvent{}
  if e:=h.DB.Where("order_id = ?",o.ID).Order("id ASC").Find(&history).Error;e!=nil{catalogError(c,e);return}
  result:=gin.H{"order":o,"payment":p,"history":history}
- if !admin {
-  eligible:=[]uint64{}
-  var deliveredAt time.Time
-  for _,event:=range history {if event.ToStatus=="delivered"{deliveredAt=event.CreatedAt}}
-  if o.Status=="delivered" && !deliveredAt.IsZero() && !time.Now().After(deliveredAt.Add(7*24*time.Hour)){
-   var claimed []uint64
-   if err:=h.DB.WithContext(c.Request.Context()).Model(&models.ReturnRequest{}).
-    Where("order_item_id IN (SELECT id FROM order_items WHERE order_id = ?)",o.ID).Pluck("order_item_id",&claimed).Error;err!=nil{catalogError(c,err);return}
-   returned:=map[uint64]bool{}
-   for _,id:=range claimed{returned[id]=true}
-   for _,item:=range o.Items {if !returned[item.ID]{eligible=append(eligible,item.ID)}}
-  }
-  result["returnable_item_ids"]=eligible
- }
  c.JSON(200,result)
 }
 func(h Orders) Detail(c *gin.Context){h.detail(c,false)}
@@ -130,7 +124,7 @@ func(h Orders) transition(c *gin.Context,next,actor string){
  case "packed":
  if !admin || o.Status!="confirmed"{return errOrderState}
  case "shipped":
- if o.DeliveryExecutiveID==nil || o.Status!="packed"{return errOrderState}
+ if o.AssignmentPending || o.DeliveryExecutiveID==nil || o.Status!="packed"{return errOrderState}
  case "delivered":
  if o.Status!="shipped" && !pickupCollection{return errOrderState}
  if p.Method=="cod" && p.Status=="pending" && (pickupCollection || p.AmountPaise==0){if e:=tx.Model(&p).Update("status","paid").Error;e!=nil{return e}}else if p.Status!="paid"{return errPaymentState}

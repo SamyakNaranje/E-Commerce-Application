@@ -23,7 +23,7 @@ var ErrSessionInactive = errors.New("session expired due to inactivity")
 var ErrAccountNotRegistered = errors.New("account is not registered")
 var ErrInvalidLoginIdentifier = errors.New("invalid login identifier")
 var ErrInvalidCredentials = errors.New("invalid credentials")
-var ErrPasswordFormat = errors.New("Use 6 to 15 characters from A–Z, a–z, 0–9 and @ # $ % & !.")
+var ErrPasswordFormat = errors.New("Use 6 to 15 characters including uppercase, lowercase, a digit and one of @ # $ % & !. Spaces are not allowed.")
 
 type Claims struct {
  UserID uint64 `json:"uid"`
@@ -40,7 +40,17 @@ func secret() ([]byte,error) {
 var passwordPattern=regexp.MustCompile("^[A-Za-z0-9@#$%&!]{6,15}$")
 
 func validNewPassword(password string)bool{
- return passwordPattern.MatchString(password)
+ if !passwordPattern.MatchString(password){return false}
+ var upper,lower,digit,symbol bool
+ for _,ch:=range password{
+  switch {
+  case ch>='A' && ch<='Z': upper=true
+  case ch>='a' && ch<='z': lower=true
+  case ch>='0' && ch<='9': digit=true
+  default: symbol=true
+  }
+ }
+ return upper && lower && digit && symbol
 }
 func ValidProfileAvatar(value string) bool {
  return value=="" || value=="male" || value=="female"

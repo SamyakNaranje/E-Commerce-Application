@@ -23,9 +23,9 @@ type invoiceLine struct {
 type invoiceField struct{ Label, Value string }
 
 type invoiceDocument struct {
-	Seller, Number, OrderDate, PaidDate, Payment, Reference, AddressLabel, Address, Coupon string
-	Items                                                                                  []invoiceLine
-	Totals                                                                                 []invoiceField
+	Title, Seller, Number, OrderDate, PaidDate, Payment, Reference, AddressLabel, Address, Coupon string
+	Items                                                                                         []invoiceLine
+	Totals                                                                                        []invoiceField
 }
 
 var invoiceHTML = template.Must(template.New("invoice").Parse(`<!doctype html>
@@ -43,7 +43,7 @@ th{background:#f6c4d5;color:#592538}td:first-child{overflow-wrap:anywhere}td:not
 .totals div:last-child{background:#f6c4d5;font-weight:bold}.thanks{margin-top:1.5rem;color:#762941}
 @media print{body{margin:0;width:100%}tr,.totals{break-inside:avoid}*{print-color-adjust:exact}}
 </style>
-<header><h1>{{.Seller}}</h1><p>Paid invoice · {{.Number}}</p></header>
+<header><h1>{{.Seller}}</h1><p>{{.Title}} · {{.Number}}</p></header>
 <div class="meta"><div><b>Order date (IST)</b>{{.OrderDate}}</div><div><b>Payment recorded (IST)</b>{{.PaidDate}}</div>
 <div><b>Payment method</b>{{.Payment}}</div>{{if .Reference}}<div><b>Transaction reference</b>{{.Reference}}</div>{{end}}{{if .Coupon}}<div><b>Coupon</b>{{.Coupon}}</div>{{end}}</div>
 <h2>{{.AddressLabel}}</h2><p>{{.Address}}</p>
@@ -70,7 +70,7 @@ func newInvoice(order models.Order, payment models.Payment) invoiceDocument {
 		label = "Shop pickup details"
 	}
 	doc := invoiceDocument{
-		Seller: invoiceSeller, Number: fmt.Sprintf("BH-%d", order.ID), OrderDate: date(order.CreatedAt),
+		Title: "Paid invoice", Seller: invoiceSeller, Number: fmt.Sprintf("BH-%d", order.ID), OrderDate: date(order.CreatedAt),
 		PaidDate: date(recorded), Payment: method, Reference: payment.Reference, Address: order.DeliveryAddress, AddressLabel: label, Coupon: order.CouponCode,
 		Totals: []invoiceField{
 			{"Subtotal", decimalINR(order.SubtotalPaise)},
@@ -78,6 +78,12 @@ func newInvoice(order models.Order, payment models.Payment) invoiceDocument {
 			{"Delivery charge", decimalINR(order.DeliveryChargePaise)},
 			{"Total paid", decimalINR(payment.AmountPaise)},
 		},
+	}
+	if payment.Status != "paid" {
+		doc.Title = "Order invoice"
+		doc.PaidDate = "Not recorded"
+		doc.Payment += " (" + payment.Status + ")"
+		doc.Totals[len(doc.Totals)-1] = invoiceField{"Order total", decimalINR(order.TotalPaise)}
 	}
 	for _, item := range order.Items {
 		doc.Items = append(doc.Items, invoiceLine{item.ProductName, item.Quantity, decimalINR(item.UnitPricePaise), decimalINR(item.Quantity * item.UnitPricePaise)})
@@ -98,10 +104,7 @@ func (h Orders) Invoice(c *gin.Context) {
 		catalogError(c, err)
 		return
 	}
-	if payment.Status != "paid" {
-		c.JSON(409, gin.H{"error": "The invoice is available once payment is recorded."})
-		return
-	}
+
 	doc := newInvoice(order, payment)
 	c.Header("Cache-Control", "private, no-store")
 	if c.Query("format") == "design" {

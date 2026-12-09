@@ -27,6 +27,17 @@ button { cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--berry); outline-offset: 3px; }
 [hidden] { display: none !important; }
 .wrap { width: min(72.5rem, calc(100% - 2 * var(--gutter))); margin-inline: auto; }
+.header-fade { background: linear-gradient(180deg, #f6c9d8 0%, #fbe6ec 56%, var(--paper) 100%); padding-bottom: .65rem; }
+.order-thanks { display: grid; justify-items: start; gap: .3rem; margin-block: .5rem 1rem; }
+.order-thanks strong { color: var(--berry); font: bold clamp(1.6rem, 5vw, 2.25rem)/1.15 var(--serif); }
+.order-thanks p { margin: 0; }
+.order-thanks-icon { display: grid; place-items: center; width: 2.65rem; height: 2.65rem; border-radius: 50%; background: #f5d4df; color: var(--berry); font-size: 1.35rem; }
+@media (prefers-reduced-motion: no-preference) {
+  #confirmation:not([hidden]) .order-thanks { animation: thanks-in .48s ease-out both; }
+  #confirmation:not([hidden]) .order-thanks-icon { animation: thanks-mark .55s ease-out both; }
+  @keyframes thanks-in { from { opacity: 0; translate: 0 .55rem; } to { opacity: 1; translate: none; } }
+  @keyframes thanks-mark { from { scale: .72; } 65% { scale: 1.12; } to { scale: 1; } }
+}
 .header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .5rem 1rem; min-height: 84px; }
 .brand { justify-self: start; font: bold clamp(1.35rem, 1rem + 2vw, 2rem)/1.1 var(--serif); letter-spacing: -.065em; overflow-wrap: anywhere; }
 .brand i, .brand span { color: var(--berry); }
@@ -302,7 +313,7 @@ footer p { color: var(--muted); margin: 0; }
 </head>
 <body>
   <div class="notice">Beauty is personal. Confidence makes it yours.</div>
-  <header class="header wrap">
+  <div class="header-fade"><header class="header wrap">
     <a class="brand" href="#top"><i>Beauty</i> Hub</a>
     <nav aria-label="Main navigation">
       <a href="#collections">Collections</a>
@@ -310,7 +321,7 @@ footer p { color: var(--muted); margin: 0; }
       <a href="#delivery">Delivery</a>
     </nav>
     <button type="button" class="local bag-trigger" id="open-bag" aria-controls="bag-dialog">Cart <span id="bag-count">0</span></button>
-  </header>
+  </header></div>
   <button type="button" class="button floating-cart" id="floating-cart" aria-controls="bag-dialog" hidden>
     <span class="cart-icon" aria-hidden="true"></span>
     <span>View cart</span>
@@ -502,7 +513,7 @@ footer p { color: var(--muted); margin: 0; }
           </div>
           <details id="delivery-location">
             <summary>Add map location (optional)</summary>
-            <p>Use your current location if you are at the delivery address, or enter map coordinates for a distance-based delivery charge.</p>
+            <p>Use your current location if you are at the delivery address, or enter map coordinates for the delivery location.</p>
             <button type="button" id="locate-delivery" class="text-button">Use my current location</button>
             <div class="checkout-fields">
               <label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any"></label>
@@ -538,7 +549,11 @@ footer p { color: var(--muted); margin: 0; }
       <button type="submit" id="place-order" class="button full">Continue to payment</button>
     </form>
     <div id="confirmation" hidden>
-      <p>Your order has been placed.</p>
+      <div class="order-thanks" role="status">
+        <span class="order-thanks-icon" aria-hidden="true">✓</span>
+        <strong>Thank you!</strong>
+        <p>Your order has been placed.</p>
+      </div>
       <pre class="order-message" id="order-message"></pre>
       <a id="whatsapp-order" class="button full" target="_blank" rel="noopener noreferrer">My orders</a>
       <button type="button" id="edit-order" class="text-button">Close</button>

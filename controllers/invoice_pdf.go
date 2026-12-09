@@ -122,7 +122,7 @@ func invoicePDF(doc invoiceDocument, palette invoicePalette) []byte {
 		page = &invoicePage{}
 		page.block(0, 748, 595, 94, palette.header)
 		page.text(42, 791, 28, "F2", palette.headerText, doc.Seller)
-		page.text(42, 767, 12, "F1", palette.headerText, "Paid invoice  /  "+doc.Number)
+		page.text(42, 767, 12, "F1", palette.headerText, doc.Title+"  /  "+doc.Number)
 		y = 723
 		if first {
 			page.text(42, y, 10, "F2", invoiceInk, "Order date (IST)")

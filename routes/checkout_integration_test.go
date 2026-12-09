@@ -121,7 +121,7 @@ func TestCheckoutLifecycle(t *testing.T) {
 	if e = json.Unmarshal(w.Body.Bytes(), &o); e != nil {
 		t.Fatal(e)
 	}
-	if o.TotalPaise != 21000 || o.ID == 0 {
+	if o.TotalPaise != 24000 || o.ID == 0 {
 		t.Fatalf("unexpected order: %+v", o)
 	}
 	w = call("POST", "/api/checkout", body, 200)
@@ -163,7 +163,7 @@ func TestCheckoutLifecycle(t *testing.T) {
 	call("POST", orderPath+"/payment/reference", referenceBody, 200)
 	call("POST", orderPath+"/payment/reference", referenceBody, 409)
 	adminEmail := "admin-" + suffix + "@example.invalid"
-	adminCredentials := fmt.Sprintf(`{"email":%q,"password":"041927","name":"Test admin"}`, adminEmail)
+	adminCredentials := fmt.Sprintf(`{"email":%q,"password":"Qd@927","name":"Test admin"}`, adminEmail)
 	call("POST", "/api/auth/register", adminCredentials, 201)
 	if e = db.Model(&models.User{}).Where("email = ?", adminEmail).Update("role", "admin").Error; e != nil {
 		t.Fatal(e)
@@ -181,8 +181,8 @@ func TestCheckoutLifecycle(t *testing.T) {
 	call("POST", "/api/admin/administrators", adminCredentials, 403)
 	cookie = adminCookie
 	newAdminEmail := "operator-" + suffix + "@example.invalid"
-	newAdmin := fmt.Sprintf(`{"email":%q,"password":"042819123456789","name":"Another test admin"}`, newAdminEmail)
-	call("POST", "/api/admin/administrators", strings.Replace(newAdmin, "042819123456789", "0428191234567890", 1), 400)
+	newAdmin := fmt.Sprintf(`{"email":%q,"password":"Qd@819123456789","name":"Another test admin"}`, newAdminEmail)
+	call("POST", "/api/admin/administrators", strings.Replace(newAdmin, "Qd@819123456789", "Qd@8191234567890", 1), 400)
 	call("POST", "/api/admin/administrators", newAdmin, 201)
 	var newAdministrator models.User
 	if err := db.Where("email = ? AND role = ?", newAdminEmail, "admin").First(&newAdministrator).Error; err != nil {
@@ -201,13 +201,13 @@ func TestCheckoutLifecycle(t *testing.T) {
 		Day        string `json:"day"`
 		GrossPaise int64  `json:"gross_paise"`
 	}
-	if e = json.Unmarshal(w.Body.Bytes(), &sales); e != nil || len(sales) != 2 || sales[0].Day != paidAt.Format("2006-01-02") || sales[0].GrossPaise < 11000 {
+	if e = json.Unmarshal(w.Body.Bytes(), &sales); e != nil || len(sales) != 2 || sales[0].Day != paidAt.Format("2006-01-02") || sales[0].GrossPaise < 14000 {
 		t.Fatalf("sales grouped by IST day: %s", w.Body)
 	}
 	execEmail := "delivery-" + suffix + "@example.invalid"
 	executiveUsername := "Courier-" + suffix
-	executiveCredentials := fmt.Sprintf(`{"email":%q,"username":%q,"password":"041927","name":"Delivery test"}`, execEmail, executiveUsername)
-	call("POST", "/api/admin/delivery-executives", strings.Replace(executiveCredentials, "041927", "1234567890123456", 1), 400)
+	executiveCredentials := fmt.Sprintf(`{"email":%q,"username":%q,"password":"Qd@927","name":"Delivery test"}`, execEmail, executiveUsername)
+	call("POST", "/api/admin/delivery-executives", strings.Replace(executiveCredentials, "Qd@927", "1234567890123456", 1), 400)
 	call("POST", "/api/admin/delivery-executives", executiveCredentials, 201)
 	var executive models.User
 	if err := db.Where("email = ? AND role = ?", execEmail, "delivery_executive").First(&executive).Error; err != nil {
@@ -223,7 +223,7 @@ func TestCheckoutLifecycle(t *testing.T) {
 	cookie = customerCookie
 	call("PUT", executivePath, `{"status":"shipped"}`, 403)
 	cookie = ""
-	w = call("POST", "/api/auth/login", fmt.Sprintf(`{"email":%q,"password":"041927"}`, strings.ToUpper(executiveUsername)), 200)
+	w = call("POST", "/api/auth/login", fmt.Sprintf(`{"email":%q,"password":"Qd@927"}`, strings.ToUpper(executiveUsername)), 200)
 	cs = w.Result().Cookies()
 	if len(cs) == 0 {
 		t.Fatal("missing delivery executive session")
@@ -241,6 +241,8 @@ func TestCheckoutLifecycle(t *testing.T) {
 	cookie = adminCookie
 	call("PUT", adminPath+"/status", `{"status":"shipped"}`, 409)
 	cookie = executiveCookie
+	call("PUT", executivePath, `{"status":"shipped"}`, 409)
+	call("PUT", strings.TrimSuffix(executivePath,"/status")+"/accept","",204)
 	call("PUT", executivePath, `{"status":"shipped"}`, 200)
 	call("PUT", executivePath, `{"status":"delivered"}`, 200)
 	cookie = customerCookie
@@ -248,28 +250,6 @@ func TestCheckoutLifecycle(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"Status":"delivered"`) {
 		t.Fatalf("customer delivery state: %s", w.Body)
 	}
-	var item models.OrderItem
-	if e = db.Where("order_id = ?", paidOrder.ID).First(&item).Error; e != nil {
-		t.Fatal(e)
-	}
-	cookie = customerCookie
-	request := fmt.Sprintf(`{"order_item_id":%d,"reason":"Test return"}`, item.ID)
-	w = call("POST", "/api/returns", request, 201)
-	var ret models.ReturnRequest
-	if e = json.Unmarshal(w.Body.Bytes(), &ret); e != nil {
-		t.Fatal(e)
-	}
-	call("POST", "/api/returns", request, 409)
-	cookie = adminCookie
-	retPath := fmt.Sprintf("/api/admin/returns/%d/status", ret.ID)
-	call("PUT", retPath, `{"status":"approved","note":"Approved"}`, 204)
-	call("PUT", retPath, `{"status":"received","note":"Received","restock":true}`, 204)
-	stock(3)
-	call("PUT", retPath, `{"status":"received","note":"Received","restock":true}`, 204)
-	stock(3)
-	call("PUT", retPath, `{"status":"refunded","note":"Refunded","reference":"TESTREFUND"}`, 204)
-	call("PUT", retPath, `{"status":"refunded","note":"Refunded","reference":"TESTREFUND"}`, 204)
-
 	cookie = customerCookie
 	w = call("GET", orderPath+"/payment", "", 200)
 	if !strings.Contains(w.Body.String(), `"Status":"paid"`) || !strings.Contains(w.Body.String(), `"payer_upi_id":"test@verification"`) ||
@@ -298,7 +278,7 @@ func TestCheckoutLifecycle(t *testing.T) {
 	}
 	call("GET", orderPath+"/invoice?header_color=invalid", "", 400)
 	printable := call("GET", orderPath+"/invoice?format=html", "", 200)
-	for _, must := range []string{"Beauty Hub", "Test product", "Delivery address", "Total paid", "110.00"} {
+	for _, must := range []string{"Beauty Hub", "Test product", "Delivery address", "Total paid", "140.00"} {
 		if !strings.Contains(printable.Body.String(), must) {
 			t.Fatalf("invoice missing %q: %s", must, printable.Body)
 		}
@@ -316,7 +296,7 @@ func TestCheckoutLifecycle(t *testing.T) {
 			continue
 		}
 		found = true
-		if record[3] != "Checkout test" || !strings.Contains(record[9], "Test product x1 @ 100.00") || record[17] != "paid" || record[18] != "110.00" || record[19] != manualReference {
+		if record[3] != "Checkout test" || !strings.Contains(record[9], "Test product x1 @ 100.00") || record[17] != "paid" || record[18] != "140.00" || record[19] != manualReference {
 			t.Fatalf("unexpected order CSV row: %v", record)
 		}
 	}
@@ -343,14 +323,14 @@ func TestCheckoutLifecycle(t *testing.T) {
 	call("POST", path+"/increment", `{"quantity":1}`, 204)
 	body = fmt.Sprintf(`{"fulfillment":"pickup","phone":"9876543210","method":"upi","idempotency_key":%q}`, "callback-"+suffix)
 	call("POST", "/api/checkout", body, 409)
-	stock(3)
+	stock(2)
 	t.Setenv("UPI_ID", "test@example")
 	w = call("POST", "/api/checkout", body, 200)
 	var webhookOrder models.Order
 	if err := json.Unmarshal(w.Body.Bytes(), &webhookOrder); err != nil || webhookOrder.ID == 0 {
 		t.Fatalf("UPI retry did not preserve cart: %s", w.Body)
 	}
-	stock(2)
+	stock(1)
 	webhookPath := fmt.Sprintf("/api/orders/%d/payment", webhookOrder.ID)
 	w = call("GET", webhookPath, "", 200)
 	if !strings.Contains(w.Body.String(), `"Status":"pending"`) || strings.Contains(w.Body.String(), "upi_transaction") {
@@ -439,7 +419,8 @@ func TestCheckoutLifecycle(t *testing.T) {
 	cookie = adminCookie
 	call("PUT", cashAdmin+"/status", `{"status":"confirmed"}`, 200)
 	call("PUT", cashAdmin+"/status", `{"status":"packed"}`, 200)
-	call("PUT", cashAdmin+"/delivery-executive", assignment, 204)
+	cookie = executiveCookie
+	call("PUT", cashPath+"/accept", "", 204)
 	cookie = executiveCookie
 	call("PUT", cashPath+"/cash-payment", "", 409)
 	call("PUT", cashPath+"/status", `{"status":"shipped"}`, 200)
@@ -477,11 +458,5 @@ func TestCheckoutLifecycle(t *testing.T) {
 	if !strings.Contains(cashReceipt.Body.String(), `"Status":"paid"`) {
 		t.Fatalf("customer did not see paid COD: %s", cashReceipt.Body)
 	}
-	var refunds []models.Refund
-	if e = db.Where("return_request_id = ?", ret.ID).Find(&refunds).Error; e != nil {
-		t.Fatal(e)
-	}
-	if len(refunds) != 1 || refunds[0].Status != "completed" || refunds[0].AmountPaise != 10000 {
-		t.Fatalf("unexpected refunds: %+v", refunds)
-	}
+
 }

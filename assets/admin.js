@@ -48,7 +48,6 @@ const recordFields = {
   'Admin orders': ['id','customer_name','Fulfillment','Status','payment_status','TotalPaise','DeliveryAddress','created_at'],
   Sales: ['day','orders','gross_paise'],
   'Order margins': ['order_id','merchandise_paise','cost_paise','margin_paise'],
-  'Admin returns': ['id','OrderItemID','Reason','Status','AdminNote','created_at'],
   'Admin refunds': ['id','ReturnRequestID','AmountPaise','Status','Reference'],
   'Admin reviews': ['id','UserID','ProductID','Rating','Comment','hidden'],
   'Delivery areas': ['PostalCode','ChargePaise','MinOrderPaise','FreeDeliveryAbovePaise','Active'],
@@ -240,13 +239,31 @@ async function deliveryExecutiveAdmin() {
     wrap.className='record-table';
     const table=el('table','',wrap);
     const head=el('tr','',el('thead','',table));
-    for(const label of ['Full name','Username']) el('th',label,head).scope='col';
+    for(const label of ['Full name','Username','Actions']) el('th',label,head).scope='col';
     const body=el('tbody','',table);
     staff.forEach((person,index)=>{
       const row=el('tr','',body);
       if(index%2===0) row.className='record-row-odd';
       el('td',person.name,row);
       el('td',person.username||'—',row);
+      const remove=btn('Delete',async()=>{
+        if(!confirm('Delete the delivery executive account for '+person.name+' ('+(person.username||person.id)+')? They will lose access.'))return;
+        remove.disabled=true;
+        try {
+          await api('/admin/delivery-executives/'+person.id,'DELETE');
+          if(view.isConnected){
+            await deliveryExecutiveAdmin();
+            $('message').textContent='Delivery executive account deleted.';
+          }
+        } catch(error) {
+          if(error.status!==404 || location.origin!=='http://127.0.0.1:4200')throw error;
+          const message=$('message');
+          message.textContent='This local server does not support executive deletion. ';
+          const link=el('a','Open Delivery executives on the current server',message);
+          link.href='http://127.0.0.1:8080/admin?view=delivery-executives';
+          message.scrollIntoView({block:'nearest'});
+        } finally { remove.disabled=false; }
+      },el('td','',row));
     });
   }
   const open=btn('Create new account',()=>{
@@ -280,6 +297,7 @@ async function deliveryExecutiveAdmin() {
   create.elements.password.setAttribute('aria-label','Initial password');
   Object.assign(create.elements.password,{autocomplete:'new-password',minLength:6,maxLength:15,pattern:"[A-Za-z0-9@#$%&!]{6,15}"});
   const save=create.querySelector('button[type=submit]')||create.querySelector('button');
+  passwordChecklist(create.elements.password);
   save.textContent='Create delivery account';
   btn('Cancel',()=>{
     create.reset();
@@ -334,6 +352,8 @@ function inventoryActions(row, cell, reload) {
 }
 
 const dashboardMetrics = [
+  ["orders_to_confirm","Orders to be confirmed","Admin orders","/admin/orders?queue=confirm"],
+  ["orders_to_pack","Orders to be packed for delivery","Admin orders","/admin/orders?queue=pack_delivery"],
   ["completed_refunds_paise","Completed refunds","Admin refunds","/admin/refunds?status=completed"],
   ["customers","Customers","Customers","/admin/customers"],
   ["expired_products","Expired products","Inventory","/admin/inventory?expiry=expired"],
@@ -347,8 +367,7 @@ const dashboardMetrics = [
   ["out_of_stock","Out of stock","Inventory","/admin/inventory?status=out_of_stock"],
   ["pending_orders","Pending orders","Admin orders","/admin/orders?status=pending"],
   ["pending_payments","Pending payments","Payments","/admin/payments?status=open"],
-  ["pending_refunds","Pending refunds","Admin refunds","/admin/refunds?status=pending"],
-  ["pending_returns","Pending returns","Admin returns","/admin/returns?status=pending"]
+  ["pending_refunds","Pending refunds","Admin refunds","/admin/refunds?status=pending"]
 ];
 
 

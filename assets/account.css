@@ -1,6 +1,11 @@
 body{margin:0;background:#fffbf9;color:#302125;font:16px system-ui,sans-serif}
 main{max-width:1100px;margin:auto;padding:20px}
-.account-header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.account-header{position:relative;isolation:isolate;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.account-header::before{content:"";position:absolute;z-index:-1;pointer-events:none;inset:-20px 0 -.85rem;inset-inline:calc(50% - 50cqw);background:linear-gradient(180deg,#f6c9d8 0%,#fbe6ec 56%,#fffbf9 100%)}
+body{container-type:inline-size}
+body:has(#auth:not([hidden])) .account-header::before{top:calc(-1 * clamp(18px,4vw,56px));background:linear-gradient(180deg,#f6c9d8 0%,#fbe6ec 56%,#fff 100%)}
+.account-header .account-greeting{font-size:clamp(1.85rem,4.8vw,3.5rem);line-height:1.1;overflow-wrap:anywhere}
+.account-header:has(.account-greeting){flex-wrap:wrap}
 h1,h2{font-family:Georgia,serif;color:#762941}
 button,input,select{font:inherit;padding:10px;border:1px solid #edddd9;border-radius:8px}
 button{background:#762941;color:white;cursor:pointer}
@@ -183,3 +188,5 @@ main:has(> #app.account-layout:not([hidden])) {
   background: #e0f4e8;
   color: #185638;
 }
+
+.password-checklist{list-style:none;display:flex;flex-wrap:wrap;gap:.3rem .8rem;padding:0;margin:.25rem 0;width:100%;font-size:.85rem;color:#655a60}.password-checklist .met{color:#16603a;font-weight:600}.password-checklist .met::before{content:"● ";color:#18733f}

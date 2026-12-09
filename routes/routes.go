@@ -77,10 +77,12 @@ func Register(r *gin.Engine, db *gorm.DB) {
  admin.PUT("/orders/:id/status",orders.AdminStatus)
  admin.GET("/delivery-executives",orders.DeliveryExecutives)
  admin.POST("/delivery-executives",orders.CreateDeliveryExecutive)
+ admin.DELETE("/delivery-executives/:id",orders.DeleteDeliveryExecutive)
  admin.PUT("/orders/:id/delivery-executive",orders.AssignDeliveryExecutive)
  admin.PUT("/orders/:id/cash-payment",orders.AdminCashPayment)
  executive:=r.Group("/api/delivery-executive",middleware.Authenticate(a),middleware.DeliveryExecutive)
  executive.GET("/orders",orders.ExecutiveOrders)
+ executive.PUT("/orders/:id/accept",orders.AcceptDelivery)
  executive.PUT("/orders/:id/status",orders.ExecutiveStatus)
  executive.PUT("/orders/:id/cash-payment",orders.ExecutiveCashPayment)
  delivery:=controllers.Delivery{DB:db}
@@ -95,13 +97,9 @@ func Register(r *gin.Engine, db *gorm.DB) {
  admin.GET("/delivery-areas",delivery.Areas)
  admin.POST("/delivery-areas",delivery.SaveArea)
  admin.PUT("/delivery-areas/:id",delivery.SaveArea)
- returns:=controllers.Returns{DB:db}
- customer.POST("/returns",returns.Request)
- customer.GET("/returns",returns.List)
- customer.GET("/refunds",returns.Refunds)
- admin.GET("/returns",returns.AdminList)
- admin.PUT("/returns/:id/status",returns.Update)
- admin.GET("/refunds",returns.Refunds)
+ refunds:=controllers.RefundHistory{DB:db}
+ customer.GET("/refunds",refunds.List)
+ admin.GET("/refunds",refunds.List)
  reviews:=controllers.Reviews{DB:db}
  r.GET("/api/products/:id/reviews",reviews.List)
  customer.PUT("/products/:id/review",reviews.Save)

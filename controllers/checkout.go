@@ -102,7 +102,8 @@ func (h Checkout) Place(c *gin.Context){
  if area.MinOrderPaise>0 && subtotal<area.MinOrderPaise {
   return minimumDeliveryOrder(area.MinOrderPaise)
  }
- if area.FreeDeliveryAbovePaise>0 && subtotal>=area.FreeDeliveryAbovePaise {quote.Charge=0}
+ quote.Charge=0
+ if in.Fulfillment=="delivery" && subtotal<freeDeliveryThreshold {quote.Charge=homeDeliveryFee}
  var discount int64
  code:=strings.ToUpper(strings.TrimSpace(in.Coupon))
  if code!=""{
