@@ -203,6 +203,9 @@ func (a Auth) RunSessionCleanup(ctx context.Context) {
 		if err := a.DB.WithContext(ctx).Where("idle_until < ?", time.Now().UTC().Add(-24*time.Hour)).Delete(&models.LoginSession{}).Error; err != nil && ctx.Err() == nil {
 			slog.Warn("Unable to clean expired login sessions")
 		}
+		if err := a.DB.WithContext(ctx).Where("expires_at < ?", time.Now().UTC()).Delete(&models.SecurityThrottle{}).Error; err != nil && ctx.Err() == nil {
+			slog.Warn("Unable to clean expired security rate limits")
+		}
 		select {
 		case <-ctx.Done():
 			return

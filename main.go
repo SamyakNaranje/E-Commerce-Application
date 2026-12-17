@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"log"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/SamyakNaranje/E-Commerce-Application/config"
 	"github.com/SamyakNaranje/E-Commerce-Application/controllers"
+	"github.com/SamyakNaranje/E-Commerce-Application/middleware"
 	"github.com/SamyakNaranje/E-Commerce-Application/routes"
 	"github.com/SamyakNaranje/E-Commerce-Application/services"
 	"github.com/gin-gonic/gin"
@@ -47,6 +49,21 @@ func main() {
 	if len(os.Getenv("JWT_SECRET")) < 32 {
 		log.Fatal("JWT_SECRET must contain at least 32 bytes")
 	}
+	certificateFile, keyFile := os.Getenv("TLS_CERT_FILE"), os.Getenv("TLS_KEY_FILE")
+	if (certificateFile == "") != (keyFile == "") {
+		log.Fatal("TLS_CERT_FILE and TLS_KEY_FILE must be configured together")
+	}
+	var tlsConfig *tls.Config
+	if certificateFile != "" {
+		certificate, err := tls.LoadX509KeyPair(certificateFile, keyFile)
+		if err != nil {
+			log.Fatal("could not load the configured HTTPS certificate and private key")
+		}
+		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}
+		if err := os.Setenv("COOKIE_SECURE", "true"); err != nil {
+			log.Fatal("could not enable secure cookies")
+		}
+	}
 	production := os.Getenv("APP_ENV") == "production"
 	origin := os.Getenv("APP_ORIGIN")
 	if production {
@@ -65,25 +82,38 @@ func main() {
 		log.Fatal(err)
 	}
 	if production {
-		proxies := os.Getenv("TRUSTED_PROXIES")
-		if proxies != "" {
-			if err := r.SetTrustedProxies(strings.Split(proxies, ",")); err != nil {
-				log.Fatal("invalid trusted proxies")
-			}
+		proxies := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES"))
+		if proxies == "" {
+			proxies = "127.0.0.1,::1"
 		}
+		trustedProxies := strings.Split(proxies, ",")
+		for i := range trustedProxies {
+			trustedProxies[i] = strings.TrimSpace(trustedProxies[i])
+		}
+		httpsOnly, err := middleware.RequireProductionHTTPS(trustedProxies)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := r.SetTrustedProxies(trustedProxies); err != nil {
+			log.Fatal("invalid trusted proxies")
+		}
+		r.Use(httpsOnly)
 	}
 	routes.Register(r, db)
 	jobContext, stopJobs := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stopJobs()
 	go controllers.RunUPIExpiry(jobContext, db)
 	go (services.Auth{DB: db}).RunSessionCleanup(jobContext)
-	const port = "8080"
+	go (services.WebPush{DB: db}).Run(jobContext)
+	go (services.OrderEventSMS{DB: db}).Run(jobContext)
+	go (services.DeliveryReceiptSMS{DB: db}).Run(jobContext)
+	const port = "4200"
 	bind := os.Getenv("BIND_ADDRESS")
 	if bind == "" {
 		bind = "127.0.0.1"
 	}
-	server := &http.Server{Addr: net.JoinHostPort(bind, port), Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
-	slog.Info("Shop server starting", "address", server.Addr)
+	server := &http.Server{Addr: net.JoinHostPort(bind, port), Handler: r, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+	slog.Info("Shop server starting", "address", server.Addr, "https", tlsConfig != nil)
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
@@ -94,7 +124,12 @@ func main() {
 			slog.Error("Shop server shutdown failed", "error", err)
 		}
 	}()
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if tlsConfig != nil {
+		err = server.ListenAndServeTLS("", "")
+	} else {
+		err = server.ListenAndServe()
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 	<-shutdownDone

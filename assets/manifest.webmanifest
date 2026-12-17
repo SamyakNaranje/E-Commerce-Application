@@ -1,0 +1,10 @@
+{
+  "id": "/",
+  "name": "Beauty Hub",
+  "short_name": "Beauty Hub",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fffbf9",
+  "theme_color": "#762941"
+}

@@ -2,9 +2,15 @@
 
 ## Local development on Windows
 
-From the project folder, run `powershell -ExecutionPolicy Bypass -File .\dev.ps1` and open `http://127.0.0.1:8080/`. Saving a view or asset refreshes the open shop and account pages. Saving Go source, module files or `.env` rebuilds and restarts the local server. The launcher applies MySQL migrations before replacing the running build. Build or migration errors leave the previous server running. Beauty Hub listens on port 8080. Use Ctrl+C to stop the development server.
+From the project folder, run `powershell -ExecutionPolicy Bypass -File .\dev.ps1` and open the URL printed by the launcher. Saving a view or asset refreshes the open shop and account pages. Saving Go source, module files or `.env` rebuilds and restarts the local server. The launcher applies MySQL migrations before replacing the running build. Build or migration errors leave the previous server running. Beauty Hub listens on port 4200. Use Ctrl+C to stop the development server.
 
 For mobile use, stop previous Beauty Hub instances and run `powershell -ExecutionPolicy Bypass -File .\dev.ps1 -Lan`. Open the LAN URL printed for the computer's Wi-Fi adapter from a phone on the same network. Windows Firewall must permit inbound access to the selected port on that network. Both devices use the same live-reloading server. Browser location requires HTTPS on the LAN. Customers can still enter their address without coordinates.
+
+### Local HTTPS on port 4200
+
+Generate certificates with `go run ./cmd/localtls`. This creates the ignored `local-tls` directory with a one-year server certificate for localhost, loopback and the PC's current private IPv4 addresses. Configure `.env` with `TLS_CERT_FILE=local-tls/server.pem`, `TLS_KEY_FILE=local-tls/server.key` and `COOKIE_SECURE=true`. Leave `APP_ORIGIN` empty for local access through both localhost and the LAN address. Start the app using the LAN launcher above. The server uses TLS 1.2 or newer on port 4200.
+
+On Windows, install only `local-tls/beauty-hub-local-ca.cer` into the current user's Trusted Root Certification Authorities store. In PowerShell, run `Import-Certificate -FilePath .\local-tls\beauty-hub-local-ca.cer -CertStoreLocation Cert:\CurrentUser\Root`. Copy the same public CA certificate to the phone and install it as a trusted CA through the device's certificate settings. For iOS, enable full trust for the certificate in Certificate Trust Settings. Use the printed LAN HTTPS URL. Keep `server.key` private. If the PC's LAN address changes or the certificate expires, move the old `local-tls` directory aside, generate a new certificate and trust the replacement CA on each device.
 
 ## MySQL 8.0 setup
 
@@ -24,8 +30,39 @@ For a remote MySQL server with a trusted certificate, append `?tls=true` to the 
 
 To run integration tests, set `TEST_MYSQL_DSN` to a dedicated MySQL test database and run `go test -p 1 ./...`. The tests write to the configured database.
 
+## Sign-in and production HTTPS
+
+- Administrators sign in with their email and password. Delivery OTP is used only for order handover.
+- New and changed passwords require 6 to 15 characters, including an uppercase letter, a lowercase letter, a digit and one of `@ # $ % & !`. Only these letters, digits and symbols are allowed. Existing passwords continue to work at sign-in.
+- In production, set `APP_ENV=production`, `COOKIE_SECURE=true`, and `APP_ORIGIN` to the exact public HTTPS origin. Use the Nginx TLS configuration as a starting point, replace the sample domain and certificate paths, and restrict direct access to the Go listener on port 4200. `TRUSTED_PROXIES` defaults to loopback. For a separate proxy or container, set it to the exact proxy source IPs or private proxy network. The proxy must overwrite `X-Forwarded-Proto` with the external connection protocol.
+
+## Delivery OTP
+
+- Customers use a 10-digit phone number for signup, saved addresses, profile edits and checkout. Email-only signup still works.
+- Once the order is dispatched, the assigned executive requests its four-digit delivery OTP. The customer gets it by SMS and in the order details. The same code remains valid until handover. Five incorrect attempts pause verification for five minutes.
+- The executive verifies the code before collecting cash or handing over the order. After verification, **Complete handover** records delivery and any collected COD payment in one transaction. Prepaid orders require verified payment before handover.
+- Apply the MySQL migration before starting the updated app. It creates the delivery handover table.
+
 ## Password recovery and payment verification
 
 Set `APP_ORIGIN` to the public HTTPS origin. For email reset links, set `SMTP_ADDRESS` to your SMTP host and STARTTLS submission port, `SMTP_FROM` to the sender email, and `SMTP_USER` and `SMTP_PASSWORD` if authentication is required. For mobile reset links, set `RESET_SMS_URL` and `RESET_SMS_TOKEN`. The HTTPS relay receives a bearer-authenticated JSON POST with `to` (an Indian mobile number in international format) and `message`. Reset links expire after 20 minutes.
+
+### Send guest tracking and delivery SMS from your Android SIM
+
+Install [SMS Gateway for Android](https://docs.sms-gate.app/getting-started/public-cloud-server/), enable Cloud Server, and tap **Start Service**. Copy the gateway username and password from the app, then find your phone's device ID in the [SMSGate dashboard](https://dashboard.sms-gate.app/). Set these values in the project's private `.env` and restart Beauty Hub.
+
+```dotenv
+GUEST_SMS_PROVIDER=smsgate
+SMSGATE_USERNAME=
+SMSGATE_PASSWORD=
+SMSGATE_DEVICE_ID=
+SMSGATE_SIM_NUMBER=
+```
+
+Leave the SIM number blank to use the phone's default SMS SIM, or enter the slot number, such as `1` or `2`. Keep the phone online and the gateway service running. Beauty Hub sends the destination number and code to SMSGate over HTTPS. SMSGate forwards the request to the selected phone, which sends the SMS through its SIM. Your carrier's SMS plan applies.
+
+The order placement message includes the customer's name and order number. For guest and account customers, Beauty Hub sends and shows the four-digit delivery OTP only after the assigned executive requests it. Guests can also see it in verified order tracking, and signed-in customers can see it in My Orders.
+
+After verified delivery, Beauty Hub sends the same English confirmation by SMS and in the app to both guest and account customers. The SMS uses the order's delivery mobile number.
 
 UPI checkout uses `UPI_ID` and `UPI_PAYEE_NAME`. Unsubmitted UPI reservations expire after 30 minutes. Staff can verify submitted references from Admin Payments. For automatic verification, connect a trusted payment provider that can associate a verified transfer with a Beauty Hub order. Configure a shared `UPI_WEBHOOK_SECRET` of at least 32 bytes and have the provider POST to `/api/payment-events/upi`. Send an integer Unix timestamp in `X-BeautyHub-Timestamp` and the hex HMAC-SHA256 of the timestamp, a period, and the exact raw request body in `X-BeautyHub-Signature`. Requests must be within five minutes of server time. The JSON body must include `order_id`, `amount_paise`, `currency` (INR), `status` (paid) and `reference`. The signed body also accepts optional `payer_name`, `payer_upi_id`, `bank_name` and `upi_app` as supplied by the provider. The application saves those details with the transaction reference, verification source and time. Staff may enter available details while manually verifying a payment. The customer screen checks the saved payment status every five seconds while open and shows success only after verification. A static VPA QR does not send settlement callbacks by itself. Late or mismatched payments require staff review.

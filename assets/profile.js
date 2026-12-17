@@ -68,7 +68,7 @@ function editProfile(card, currentPhoto) {
   const name=el('input','',el('label','Full name',editor));
   Object.assign(name,{required:true,maxLength:120,autocomplete:'name',value:user.name});
   const phone=el('input','',el('label','Mobile number',editor));
-  Object.assign(phone,{type:'tel',pattern:'[6-9][0-9]{9}',autocomplete:'tel-national',placeholder:'10-digit mobile number',value:user.phone||''});
+  Object.assign(phone,{type:'tel',inputMode:'numeric',pattern:'[0-9]{10}',minLength:10,maxLength:10,autocomplete:'tel-national',placeholder:'10-digit mobile number',value:user.phone||''});
   const avatar=el('select','',el('label','Demo profile picture',editor));
   for(const [value,label] of [['','Default'],['male','Male'],['female','Female']]) {
     el('option',label,avatar).value=value;
@@ -93,7 +93,7 @@ function editProfile(card, currentPhoto) {
     save.disabled=true;
     run(async()=>{
       try {
-        const details={name:name.value.trim(),phone:phone.value.trim(),profile_avatar:avatar.value,customer_type:customerType.value};
+        const details={name:name.value.trim(),phone:phone.value,profile_avatar:avatar.value,customer_type:customerType.value};
         if(file.files[0]) details.photo=await prepareProfilePhoto(file.files[0]);
         else if(remove.checked) details.photo='';
         user=await api('/auth/profile','PUT',details);
@@ -171,7 +171,7 @@ function changePassword() {
   const current=el('input','',el('label','Current password',editor));
   Object.assign(current,{type:'password',autocomplete:'current-password',required:true,maxLength:72});
   const next=el('input','',el('label','New password',editor));
-  Object.assign(next,{type:'password',autocomplete:'new-password',required:true,minLength:6,maxLength:15,pattern:"[A-Za-z0-9@#$%&!]{6,15}"});
+  Object.assign(next,{type:'password',autocomplete:'new-password',required:true});
   passwordChecklist(next);
   const submit=el('button','Change password',editor);
   submit.type='submit';

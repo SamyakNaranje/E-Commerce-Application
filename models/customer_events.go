@@ -8,12 +8,17 @@ type PaymentReferenceClaim struct {
 	CreatedAt time.Time
 }
 
+const NotificationDeliveryOTP = "delivery_otp"
+
 type CustomerNotification struct {
 	Base
-	UserID  uint64     `gorm:"not null;index" json:"-"`
-	OrderID uint64     `gorm:"not null" json:"order_id"`
-	Message string     `gorm:"size:300;not null" json:"message"`
-	ReadAt  *time.Time `json:"read_at"`
+	UserID       uint64     `gorm:"not null;index" json:"-"`
+	OrderID      uint64     `gorm:"not null" json:"order_id"`
+	Message      string     `gorm:"size:300;not null" json:"message"`
+	Kind         string     `gorm:"size:32;not null;default:''" json:"kind,omitempty"`
+	ReadAt       *time.Time `json:"read_at"`
+	PushNextAt   *time.Time `gorm:"index" json:"-"`
+	PushAttempts int        `gorm:"not null;default:0" json:"-"`
 }
 
 type PasswordReset struct {

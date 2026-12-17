@@ -1,14 +1,15 @@
 'use strict';
 (async()=>{
-const $=id=>document.getElementById(id), money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(n/100);
+const $=id=>document.getElementById(id), currency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}), money=n=>currency.format(n/100);
 const grid=document.querySelector('.products'), bag=$('bag-dialog'), checkout=$('checkout');
 let items=[], cart=[], current, key, deliverySelection, placed=false;
 let detailRequest=0, checkoutStage='delivery', checkoutDeliveryCharge=null, appliedCoupon=null, upiAvailable=false;
+let guestCheckout=false, guestLocationOnly=false, locationRequest=0;
+let guestDeliveryMethod='address', guestDeliveryArea={};
 const guestKey = 'beauty-hub-guest-cart';
 let guest = JSON.parse(sessionStorage.getItem(guestKey) || '[]');
 let shopper;
 const savedProducts = new Set();
-const pendingWishlistKey = 'beauty-hub-pending-wishlist';
 
 function updateWishlistHeart(control, id) {
   const saved = savedProducts.has(id);
@@ -18,12 +19,8 @@ function updateWishlistHeart(control, id) {
 }
 
 function wishlistHeart(product, card) {
+  if (shopper?.role !== 'customer') return;
   const control = button('', async () => {
-    if (!shopper) {
-      sessionStorage.setItem(pendingWishlistKey, String(product.id));
-      location.assign('/login?next=wishlist');
-      return;
-    }
     const saved = savedProducts.has(product.id);
     control.disabled = true;
     try {
@@ -69,7 +66,7 @@ async function mergeGuest() {
 }
 function node(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
 function button(text,fn,parent){const b=node('button',text,parent);b.type='button';b.className='button';b.onclick=()=>run(fn);return b}
-async function api(path,method='GET',body){const r=await fetch('/api'+path,{method,credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});sessionTracker.observe(r);if(r.status===401){location.assign('/login?next=checkout');throw Error('Sign in required')}if(r.status===204)return;const d=await r.json();if(!r.ok){const error=new Error(d.error||'Request failed');error.code=d.code;throw error}return d}
+async function api(path,method='GET',body,signal){const r=await fetch('/api'+path,{method,credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal});if(!path.startsWith('/guest/')){sessionTracker.observe(r);if(r.status===401){location.assign('/login?next=checkout');throw Error('Sign in required')}}if(r.status===204)return;const d=await r.json();if(!r.ok){const error=new Error(d.error||'Request failed');error.code=d.code;throw error}return d}
 const toast=$('shop-status');
 const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 let toastTimeout, toastCleanup;
@@ -120,7 +117,27 @@ const catalogPhotoSKUs = new Set([
   'bp-threading-cotton',
   'bp-mask-brushes'
 ]);
-function photo(parent,p){const e=node('div','',parent);e.className=catalogPhotoSKUs.has(p.sku) ? 'photo ' + p.sku.slice(3) : 'photo';const img=p.image;if(img){try{const u=new URL(img);if(u.protocol==='https:'||img.startsWith('data:image/jpeg;base64,')){const i=node('img','',e);i.src=u.href;i.alt=p.name;i.style.cssText='width:100%;height:100%;object-fit:contain'}}catch{}}return e}
+function photo(parent,p){
+  const e=node('div','',parent);
+  e.className=catalogPhotoSKUs.has(p.sku) ? 'photo ' + p.sku.slice(3) : 'photo';
+  if(p.image){
+    try{
+      const url=new URL(p.image,location.origin);
+      const local=url.origin===location.origin && url.pathname.startsWith('/media/products/');
+      if(local || url.protocol==='https:' || p.image.startsWith('data:image/jpeg;base64,')){
+        const image=node('img','',e);
+        image.loading='lazy';
+        image.decoding='async';
+        image.alt=p.name||'';
+        image.style.cssText='width:100%;height:100%;object-fit:contain';
+        e.style.backgroundImage='none';
+        image.onerror=()=>{image.remove();e.style.removeProperty('background-image');};
+        image.src=url.href;
+      }
+    }catch{}
+  }
+  return e;
+}
 const search=$('search'), filters=node('form','',grid.parentElement);
 grid.parentElement.insertBefore(filters,grid);
 filters.className='catalog-filters';
@@ -185,8 +202,10 @@ const status=node('p','',grid.parentElement);status.setAttribute('role','status'
 const pager=node('div','',grid.parentElement);grid.after(pager);pager.className='product-pagination';
 const mobileProductGrid = window.matchMedia('(max-width: 48rem)');
 const mobilePageSize = 6;
+const desktopPageSize = 20;
+const currentPageSize=()=>mobileProductGrid.matches?mobilePageSize:desktopPageSize;
 mobileProductGrid.addEventListener('change', () => refresh(1));
-let page=1,total=0,sequence=0,timer;
+let page=1,total=0,sequence=0,timer,catalogRequest;
 async function changeProductPage(target) {
   await refresh(target);
   if(page!==target) return;
@@ -273,38 +292,34 @@ function render() {
   }
   for(const tile of $('category-cards').children) tile.setAttribute('aria-pressed',String(tile.dataset.category===category.value));
   $('no-products').hidden=items.length>0;
-  pager.hidden=!mobileProductGrid.matches;
-  status.textContent=total+' products'+(mobileProductGrid.matches?' • Page '+page+' of '+Math.max(1,Math.ceil(total/mobilePageSize)):'');
+  const size=currentPageSize();
+  pager.hidden=total<=size;
+  status.textContent=total+' products'+(total>size?' • Page '+page+' of '+Math.ceil(total/size):'');
   prev.disabled=page<=1;
-  next.disabled=page*mobilePageSize>=total;
+  next.disabled=page*size>=total;
 }
-async function refresh(p=1) {
+async function refresh(p=1,prefetched) {
   const id=++sequence;
-  const mobile=mobileProductGrid.matches;
+  catalogRequest?.abort();
+  const request=new AbortController();
+  catalogRequest=request;
   try {
-    const q=params(mobile ? p : 1,mobile ? mobilePageSize : 20);
+    const q=params(p,currentPageSize()).toString();
     status.textContent='Searching products…';
-    const first=await api('/products?'+q);
+    const first= prefetched?.query===q ? prefetched.data : await api('/products?'+q,'GET',undefined,request.signal);
     if(id!==sequence) return;
     if(p===1)showSearchResults(first.items);
-    const products=[...first.items];
-    if(!mobile) {
-      for(let number=2;number<=Math.ceil(first.total/first.page_size);number++) {
-        q.set('page',number);
-        const batch=await api('/products?'+q);
-        if(id!==sequence) return;
-        products.push(...batch.items);
-      }
-    }
-    items=products;
+    items=first.items;
     total=first.total;
-    page=mobile ? p : 1;
+    page=p;
     render();
   } catch(error) {
-    if(id===sequence) { status.textContent=error.message; suggestions.hidden=true; }
+    if(id===sequence && error.name!=='AbortError') { status.textContent=error.message; suggestions.hidden=true; }
+  } finally {
+    if(catalogRequest===request)catalogRequest=undefined;
   }
 }
-function schedule(){clearTimeout(timer);sequence++;suggestions.hidden=true;timer=setTimeout(()=>refresh(1),300)}
+function schedule(){clearTimeout(timer);sequence++;catalogRequest?.abort();suggestions.hidden=true;timer=setTimeout(()=>refresh(1),300)}
 filters.onsubmit=e=>{e.preventDefault();clearTimeout(timer);refresh(1)};
 filters.onchange=schedule;
 button('Reset filters',()=>{filters.reset();search.value='';clearTimeout(timer);refresh(1)},filters);
@@ -313,15 +328,17 @@ function startCategoryMotion(rail) {
   if(!motion)return;
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
   const originals=[...rail.children];
-  const repeats=originals.map(card=>{
-    const repeat=card.cloneNode(true);
-    repeat.hidden=true;
-    repeat.tabIndex=-1;
-    repeat.setAttribute('aria-hidden','true');
-    repeat.addEventListener('click',()=>card.click());
-    rail.append(repeat);
-    return repeat;
-  });
+  const repeats=[];
+  function appendRepeat() {
+    originals.forEach(card=>{
+      const repeat=card.cloneNode(true);
+      repeat.tabIndex=-1;
+      repeat.setAttribute('aria-hidden','true');
+      repeat.addEventListener('click',()=>card.click());
+      rail.append(repeat);
+      repeats.push(repeat);
+    });
+  }
   let paused=false;
   let pointerActive=false;
   let visible=false;
@@ -338,13 +355,24 @@ function startCategoryMotion(rail) {
   };
 
   function updateMotionControl(){
-    const span=originals.at(-1).offsetLeft+originals.at(-1).offsetWidth-originals[0].offsetLeft;
-    const enabled=!reducedMotion.matches && span>rail.clientWidth+2;
+    const enabled=!reducedMotion.matches && rail.clientWidth>0;
     motion.hidden=!enabled;
-    for(const card of repeats)card.hidden=!enabled;
     rail.classList.toggle('is-looping',enabled);
-    period=enabled ? repeats[0].offsetLeft-originals[0].offsetLeft : 0;
-    position=rail.scrollLeft;
+    if(!enabled) {
+      for(const repeat of repeats.splice(0)) repeat.remove();
+      period=0;
+      return;
+    }
+
+    if(!repeats.length)appendRepeat();
+    period=repeats[0].offsetLeft-originals[0].offsetLeft;
+    if(!period)return;
+    // Cover the viewport even when all original cards fit on screen.
+    const required=Math.ceil(rail.clientWidth/period)*originals.length;
+    while(repeats.length<required)appendRepeat();
+    for(const repeat of repeats.splice(required))repeat.remove();
+    position=rail.scrollLeft % period;
+    rail.scrollLeft=position;
     lastScroll=rail.scrollLeft;
   }
   reducedMotion.addEventListener('change',updateMotionControl);
@@ -357,7 +385,7 @@ function startCategoryMotion(rail) {
     lastFrame=now;
     if(visible && period && !paused && !pointerActive && !document.hidden && !rail.matches(':hover,:focus-within')){
       if(rail.scrollLeft!==lastScroll)position=rail.scrollLeft;
-      position=(position-elapsed*.022+period)%period;
+      position=(position+elapsed*.033)%period;
       rail.scrollLeft=position;
       lastScroll=rail.scrollLeft;
     }
@@ -404,28 +432,20 @@ async function load(){
     shopper=account;
   }
   else if (session.status !== 401) throw Error('Unable to load your account');
-  if (shopper) {
-    try {
-      const rows = await api('/wishlist');
-      for (const row of rows) savedProducts.add(row.ProductID);
-      if (new URLSearchParams(location.search).get('wishlist')==='1') {
-        const selected = sessionStorage.getItem(pendingWishlistKey);
-        sessionStorage.removeItem(pendingWishlistKey);
-        history.replaceState(null,'','/');
-        if (selected && /^[1-9][0-9]*$/.test(selected)) {
-          await api('/wishlist/'+selected,'PUT');
-          savedProducts.add(Number(selected));
-          showToast('Added to wishlist');
-        }
-      }
-    } catch (error) {
-      showToast(error.message,4500);
-    }
-  }
-  const [categories,brands,previews]=await Promise.all([api('/categories'),api('/brands'),api('/category-previews').catch(()=>[])]);
+  if(shopper)void orderPush.sync().catch(()=>{});
+  const initialSequence=sequence;
+  const initialQuery=params(1,currentPageSize()).toString();
+  const [categories,brands,previews,wishlist,initialProducts]=await Promise.all([
+    api('/categories'),api('/brands'),api('/category-previews').catch(()=>[]),
+    shopper?api('/wishlist').catch(error=>{showToast(error.message,4500);return []}):[],
+    api('/products?'+initialQuery).catch(()=>null)
+  ]);
+  for(const row of wishlist)savedProducts.add(row.ProductID);
   for(const cat of categories)option(category,cat.id,cat.name);
   categoryCards(categories,previews);
-  for(const name of brands)option(brand,name,name);await refresh();
+  for(const name of brands)option(brand,name,name);
+  if(sequence===initialSequence)await refresh(1,initialProducts?{query:initialQuery,data:initialProducts}:undefined);
+  else for(const heart of document.querySelectorAll('.wishlist-heart[data-product-id]'))updateWishlistHeart(heart,Number(heart.dataset.productId));
   const query = new URLSearchParams(location.search);
   const sharedProduct = query.get('product');
   if (/^[1-9][0-9]{0,18}$/.test(sharedProduct || '')) {
@@ -606,20 +626,20 @@ function updateProgress(stage) {
 const checkoutBack=$('checkout-back');
 function step(id,title) {
   $('bag-title').textContent=title;
-  checkoutBack.hidden=id!=='checkout';
+  checkoutBack.hidden=id!=='checkout' && id!=='checkout-choice';
   if(!checkoutBack.hidden) {
     const label=checkoutStage==='payment'?'Back to delivery details':'Back to cart';
     checkoutBack.setAttribute('aria-label',label);
     checkoutBack.title=label;
   }
-  for(const panel of ['bag-view','checkout','confirmation']) $(panel).hidden=panel!==id;
-  updateProgress(id==='bag-view'?'cart':id==='checkout'?checkoutStage:'confirmation');
+  for(const panel of ['bag-view','checkout-choice','checkout','confirmation']) $(panel).hidden=panel!==id;
+  updateProgress(id==='checkout'?checkoutStage:id==='confirmation'?'confirmation':'cart');
   bag.scrollTop=0;
 }
 function checkoutStep(stage) {
   checkoutStage=stage;
-  if(stage==='payment')void loadAvailableCoupons();
-  if(stage==='delivery') $('customer-name').value=shopper.name?.trim()||'';
+  if(stage==='payment' && !guestCheckout)void loadAvailableCoupons();
+  if(stage==='delivery' && !guestCheckout) $('customer-name').value=shopper.name?.trim()||'';
   $('checkout-delivery').hidden=stage!=='delivery';
   $('checkout-payment').hidden=stage!=='payment';
   $('checkout-error').textContent='';
@@ -682,7 +702,8 @@ function updateAddressControls() {
   $('checkout-saved-address-label').hidden=!saved;
   $('checkout-address-note').textContent=saved
     ? 'Edit this address in My Account.'
-    : 'New addresses are saved when you continue to payment.';
+    : guestCheckout ? ''
+      : 'New addresses are saved when you continue to payment.';
   for(const field of [addressLine,addressTown,addressPin]) field.readOnly=saved;
   checkoutPhone.readOnly=saved && homeDelivery;
 }
@@ -724,7 +745,11 @@ savedAddressSelect.addEventListener('change',()=>{
 
 $('start-checkout').onclick=()=>run(startCheckout);
 async function startCheckout() {
-  if (!shopper) { location.assign('/login?next=checkout'); return; }
+  if (!shopper) {
+    step('checkout-choice','Choose how to check out');
+    $('bag-title').focus({preventScroll:true});
+    return;
+  }
   if (guest.length) { try { await mergeGuest(); } finally { await sync(); } }
   if (!cart.length) return;
   if (cart.some(row=>!row.available)) throw Error('Remove unavailable items before checking out.');
@@ -735,10 +760,43 @@ async function startCheckout() {
   if(!bag.open) bag.showModal();
   await updateFulfillment();
 }
+$('guest-checkout').onclick=()=>run(async()=>{
+  const choice=$('guest-checkout');
+  choice.disabled=true;
+  try {
+    const options=await api('/guest/checkout/options');
+    if(!bag.open || $('checkout-choice').hidden)return;
+    if(!guestCheckout) {
+      checkout.reset();
+      accountAddresses=[];
+      listSavedAddresses();
+      appliedCoupon=null;
+      addressTown.value=options.city||'Wardha';
+      addressPin.value=options.postal_code||'442001';
+    }
+    guestCheckout=true;
+    guestLocationOnly=options.location_only_available;
+    guestDeliveryArea={city:options.city||'Wardha',postal_code:options.postal_code||'442001'};
+    upiAvailable=options.upi_available;
+    $('customer-name').readOnly=false;
+    $('customer-name').required=true;
+    $('checkout-address-choice').hidden=true;
+    $('checkout-coupon-fields').hidden=true;
+    $('checkout-offers').hidden=true;
+    $('guest-sms-note').hidden=options.tracking_sms_available;
+    $('guest-delivery-method').hidden=false;
+    $('delivery-location').hidden=true;
+    checkoutStep('delivery');
+    void updateFulfillment();
+  } finally {
+    choice.disabled=false;
+  }
+});
 checkoutBack.onclick=()=>{
-  if(checkoutStage==='payment') {
+  if(!checkout.hidden && checkoutStage==='payment') {
     checkoutStep('delivery');
   } else {
+    locationRequest++;
     step('bag-view','Your cart');
     $('bag-title').focus({preventScroll:true});
   }
@@ -849,6 +907,7 @@ function quotePath(address, coordinates) {
 }
 
 function deliveryCoordinates() {
+  if(guestCheckout && guestDeliveryMethod==='address')return {};
   const {latitude,longitude}=checkout.elements;
   if(latitude.value==='' && longitude.value==='') return {};
   if(latitude.value==='' || longitude.value==='' || !latitude.checkValidity() || !longitude.checkValidity())
@@ -856,11 +915,26 @@ function deliveryCoordinates() {
   return {latitude:Number(latitude.value),longitude:Number(longitude.value)};
 }
 
+function deliveryAreaInputs() {
+  return guestCheckout && guestDeliveryMethod==='location' ? guestDeliveryArea : {
+    city:addressTown.value.trim(),postal_code:addressPin.value.trim()
+  };
+}
+
 async function updateFulfillment() {
   const sequence=++quoteSequence;
   const pickup=selectedFulfillment()==='pickup';
   addressFields.hidden=pickup;
   addressFields.disabled=pickup;
+  const locationMode=guestCheckout && guestDeliveryMethod==='location';
+  $('delivery-address-inputs').hidden=locationMode;
+  for(const field of [addressLine,addressTown,addressPin]) {
+    field.disabled=locationMode;
+    field.required=!locationMode;
+  }
+  $('guest-enter-address').setAttribute('aria-pressed',String(!locationMode));
+  $('guest-use-location').setAttribute('aria-pressed',String(locationMode));
+  $('guest-location-status').hidden=!locationMode;
   updateAddressControls();
   $('pickup-note').hidden=!pickup;
   $('delivery-availability').hidden=pickup;
@@ -870,7 +944,7 @@ async function updateFulfillment() {
   updateCheckoutTotals();
   if(pickup) {
     try {
-      const pickupInfo=await api('/pickup');
+      const pickupInfo=await api(guestCheckout?'/guest/pickup':'/pickup');
       if(sequence!==quoteSequence) return false;
       $('pickup-address').textContent=pickupInfo.address;
       const link=$('pickup-map');
@@ -881,7 +955,7 @@ async function updateFulfillment() {
     }
     return sequence===quoteSequence;
   }
-  const address={city:$('address-town').value.trim(),postal_code:$('address-pin').value.trim()};
+  const address=deliveryAreaInputs();
   if(!address.city || !/^[1-9][0-9]{5}$/.test(address.postal_code)) return false;
   try {
     const quote=await api(quotePath(address,deliveryCoordinates()));
@@ -935,33 +1009,58 @@ checkout.addEventListener('change',event=>{
       checkoutPhone.setCustomValidity('');
     }
   }
-  if(['addressPin','addressTown','addressLine'].includes(field)) {
+  if(!guestCheckout && ['addressPin','addressTown','addressLine'].includes(field)) {
     checkout.elements.latitude.value='';
     checkout.elements.longitude.value='';
   }
   if(['fulfillment','addressPin','addressTown','addressLine','latitude','longitude'].includes(field)) updateFulfillment();
 });
-$('locate-delivery').onclick=()=>{
-  if(!navigator.geolocation || !window.isSecureContext) {
-    $('checkout-error').textContent='Current location needs HTTPS. Enter the delivery address coordinates instead.';
+function requestDeliveryLocation() {
+  const request=++locationRequest;
+  const status=$(guestCheckout?'guest-location-status':'delivery-location-status');
+  if(guestCheckout && !guestLocationOnly) {
+    status.textContent='Location delivery is unavailable. Choose Enter your address.';
     return;
   }
+  if(!navigator.geolocation || !window.isSecureContext) {
+    status.textContent=guestCheckout?'Current location needs a secure connection. Choose Enter your address.':'Current location needs a secure connection. Enter your address or coordinates manually.';
+    return;
+  }
+  status.textContent='Getting your location…';
   navigator.geolocation.getCurrentPosition(({coords})=>{
+    if(request!==locationRequest || !bag.open || checkout.hidden || checkoutStage!=='delivery' || selectedFulfillment()!=='delivery') return;
     checkout.elements.latitude.value=coords.latitude;
     checkout.elements.longitude.value=coords.longitude;
+    status.textContent='Delivery location added.';
     updateFulfillment();
-  },()=>{$('checkout-error').textContent='Location unavailable. Enter the delivery address coordinates instead.';},{timeout:10000});
+  },()=>{
+    if(request===locationRequest) status.textContent=guestCheckout?'Location unavailable. Allow location access and try again, or enter your address.':'Location unavailable. Enter your delivery address or add coordinates manually.';
+  },{timeout:15000,enableHighAccuracy:true,maximumAge:0});
+}
+$('locate-delivery').onclick=requestDeliveryLocation;
+$('guest-enter-address').onclick=()=>{
+  guestDeliveryMethod='address';
+  locationRequest++;
+  checkout.elements.latitude.value='';
+  checkout.elements.longitude.value='';
+  void updateFulfillment();
+  addressLine.focus();
+};
+$('guest-use-location').onclick=()=>{
+  guestDeliveryMethod='location';
+  void updateFulfillment();
+  requestDeliveryLocation();
 };
 
 function checkoutContact() {
-  const name=shopper.name?.trim()||'';
-  const phone=checkoutPhone.value.replace(/[\s()-]/g,'').replace(/^\+91/,'');
+  const name=guestCheckout?$('customer-name').value.trim():shopper.name?.trim()||'';
+  const phone=checkoutPhone.value;
   if(!name) {
-    $('checkout-error').textContent='Add your full name in My Account before checking out.';
+    $('checkout-error').textContent=guestCheckout?'Enter your full name.':'Add your full name in My Account before checking out.';
     return null;
   }
-  if(!/^[6-9][0-9]{9}$/.test(phone)) {
-    checkoutPhone.setCustomValidity('Enter a valid 10-digit Indian mobile number.');
+  if(!/^[0-9]{10}$/.test(phone)) {
+    checkoutPhone.setCustomValidity('Enter exactly 10 digits for the mobile number.');
     checkoutPhone.reportValidity();
     return null;
   }
@@ -973,20 +1072,21 @@ async function continueToPayment() {
   if(!contact) return;
   const pickup=selectedFulfillment()==='pickup';
   const saved=pickup?undefined:selectedSavedAddress();
+  const locationMode=guestCheckout && guestDeliveryMethod==='location';
   const address={
-    ...contact, line:addressLine.value.trim(), city:addressTown.value.trim(), postal_code:addressPin.value.trim()
+    ...contact, line:locationMode?'':addressLine.value.trim(), ...deliveryAreaInputs()
   };
   const coordinates=pickup?{}:deliveryCoordinates();
-  if(!pickup && !address.line) {
-    $('checkout-error').textContent='Enter your street address.';
-    addressLine.focus();
+  if(!pickup && !address.line && !(guestCheckout && guestLocationOnly && coordinates.latitude!==undefined)) {
+    $('checkout-error').textContent=locationMode?'Share your current location or choose Enter your address.':'Enter your street address.';
+    (locationMode?$('guest-use-location'):addressLine).focus();
     return;
   }
   const quote=updateFulfillment();
   const sequence=quoteSequence;
   if(!await quote || sequence!==quoteSequence || !bag.open || checkout.hidden) return;
   let addressID=saved?.id;
-  if(!pickup && !addressID) {
+  if(!guestCheckout && !pickup && !addressID) {
     const created=await api('/addresses','POST',address);
     addressID=created.id;
     if(sequence!==quoteSequence || !bag.open || checkout.hidden) return;
@@ -995,22 +1095,54 @@ async function continueToPayment() {
     listSavedAddresses(addressID);
     updateAddressControls();
   }
-  deliverySelection=pickup?undefined:{address_id:addressID,...coordinates};
+  deliverySelection=pickup?undefined:{...(guestCheckout?address:{address_id:addressID}),...coordinates};
   $('fulfillment-summary').textContent=pickup
     ? 'Shop pickup · '+$('pickup-address').textContent
-    : 'Deliver to '+contact.recipient+' · '+address.line+', '+address.city+' '+address.postal_code;
+    : 'Deliver to '+contact.recipient+' · '+(address.line||'Shared map location')+', '+address.city+' '+address.postal_code;
   checkoutStep('payment');
 }
 const checkoutPhone=$('customer-phone');
-checkoutPhone.addEventListener('input',()=>checkoutPhone.setCustomValidity(''));
+checkoutPhone.addEventListener('input',()=>{
+  checkoutPhone.value=checkoutPhone.value.replace(/[^0-9]/g,'').slice(0,10);
+  checkoutPhone.setCustomValidity('');
+});
 
 async function showOrderPayment(order) {
   const box=node('div','',$('confirmation'));
   box.id='live-payment';
   $('order-message').after(box);
-  const path='/orders/'+order.id+'/payment';
+  const path=(guestCheckout?'/guest':'')+'/orders/'+order.id+'/payment';
   await showUPIPaymentStatus(box,()=>api(path),reference=>api(path+'/reference','POST',{reference}));
 }
+
+async function updateOrderPushOption() {
+  const option=$('order-push-option');
+  $('order-push-opt-in').checked=false;
+  $('order-push-status').hidden=true;
+  option.hidden=true;
+  const enabled=await orderPush.sync().catch(()=>false);
+  option.hidden=!placed || enabled;
+}
+$('order-push-opt-in').addEventListener('change',async event=>{
+  const choice=event.currentTarget;
+  const status=$('order-push-status');
+  if(!choice.checked)return;
+  choice.disabled=true;
+  status.hidden=false;
+  try{
+    if(!await orderPush.ask() || !await orderPush.sync()){
+      choice.checked=false;
+      status.textContent='Notifications are currently off.';
+      return;
+    }
+    status.textContent='Order notifications are on for this device.';
+  }catch(error){
+    choice.checked=false;
+    status.textContent=error.message;
+  }finally{
+    choice.disabled=false;
+  }
+});
 
 checkout.onsubmit=async event=>{
   event.preventDefault();
@@ -1025,7 +1157,7 @@ checkout.onsubmit=async event=>{
       await continueToPayment();
       return;
     }
-    if(couponInput.value.trim() && !appliedCoupon) {
+    if(!guestCheckout && couponInput.value.trim() && !appliedCoupon) {
       $('coupon-result').textContent='Apply this coupon or clear the code to continue.';
       couponInput.focus();
       return;
@@ -1035,17 +1167,34 @@ checkout.onsubmit=async event=>{
     const fulfillment=selectedFulfillment();
     const payload={fulfillment,...contact,coupon:appliedCoupon?.code||''};
     if(fulfillment==='delivery') {
-      if(!deliverySelection?.address_id) throw Error('Go back and choose a delivery address.');
+      if(!deliverySelection || (!guestCheckout && !deliverySelection.address_id)) throw Error('Go back and choose a delivery address.');
       Object.assign(payload,deliverySelection);
     }
     key=key||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
     const method=checkout.elements.paymentMethod.value==='upi'?'upi':'cod';
-    const order=await api('/checkout','POST',{...payload,method,idempotency_key:key});
+    if(guestCheckout)payload.items=cart.map(({product,quantity})=>({product_id:product.id,quantity}));
+    const order=await api(guestCheckout?'/guest/checkout':'/checkout','POST',{...payload,method,idempotency_key:key});
+    if(guestCheckout) {
+      guest=[];
+      saveGuest();
+    }
     placed=true;
     key=null;
     step('confirmation','Order placed');
-    $('order-message').textContent='Order #'+order.id+' · '+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
-    $('whatsapp-order').href='/account?view=orders';
+    $('order-push-option').hidden=true;
+    if(!guestCheckout)void updateOrderPushOption();
+    $('order-message').textContent='Hey '+contact.recipient.trim().split(/\s+/)[0]+', your Beauty Hub order #'+order.id+' has been placed.\n'+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
+    const invoicePreview=$('checkout-order-invoice');
+    invoicePreview.replaceChildren();
+    invoicePreview.hidden=!order.invoice;
+    if(order.invoice)renderBeautyInvoice(order.invoice,invoicePreview);
+    const handoverNote=$('guest-handover-sms-note');
+    handoverNote.hidden=!guestCheckout || order.Fulfillment!=='delivery';
+    handoverNote.textContent=$('guest-sms-note').hidden
+      ? 'You’ll receive your Delivery OTP when the delivery executive requests it at handover.'
+      : 'SMS is temporarily unavailable. Keep your order number and contact Beauty Hub for updates.';
+    $('whatsapp-order').href=guestCheckout?'/login?view=track-order&order='+order.id:'/account?view=orders';
+    $('whatsapp-order').textContent=guestCheckout?'Track order with mobile number':'My orders';
     $('whatsapp-order').removeAttribute('target');
     if(method==='upi')await showOrderPayment(order);
     await sync();
@@ -1082,8 +1231,13 @@ bag.addEventListener('click',event=>{
 });
 bag.addEventListener('close',()=>{
   pressedCartBackdrop=false;
+  locationRequest++;
   if(!placed) return;
   placed=false;
+  if(guestCheckout) {
+    guestCheckout=false;
+    guestDeliveryMethod='address';
+  }
   checkout.reset();
   appliedCoupon=null;
   $('coupon-result').textContent='';

@@ -8,8 +8,26 @@ import (
 	"gorm.io/gorm"
 )
 
+func orderCustomerName(db *gorm.DB, order models.Order) (string, error) {
+	if order.ContactName != "" {
+		return order.ContactName, nil
+	}
+	var owner models.User
+	err := db.Select("name").First(&owner, order.UserID).Error
+	return owner.Name, err
+}
+
 func notifyCustomer(db *gorm.DB, order models.Order, message string) error {
-	return db.Create(&models.CustomerNotification{UserID: order.UserID, OrderID: order.ID, Message: message}).Error
+	return notifyCustomerWithKind(db, order, "", message)
+}
+
+func notifyCustomerWithKind(db *gorm.DB, order models.Order, kind, message string) error {
+	name, err := orderCustomerName(db, order)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	return db.Create(&models.CustomerNotification{UserID: order.UserID, OrderID: order.ID, Kind: kind, Message: models.OrderGreeting(name, message), PushNextAt: &now}).Error
 }
 
 type Notifications struct{ DB *gorm.DB }

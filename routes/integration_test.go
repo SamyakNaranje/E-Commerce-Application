@@ -51,10 +51,10 @@ func TestIntegrationAuth(t *testing.T) {
 	if w := call("GET", "/api/cart", "", ""); w.Code != 401 {
 		t.Fatalf("anonymous cart: %d", w.Code)
 	}
-	if w := call("POST", "/api/auth/register", `{"name":"Integration","email":"integration@example.invalid","password":"Qd@927"}`, ""); w.Code != 201 {
+	if w := call("POST", "/api/auth/register", `{"name":"Integration","email":"integration@example.invalid","password":"Integration9!"}`, ""); w.Code != 201 {
 		t.Fatalf("register: %d %s", w.Code, w.Body)
 	}
-	w := call("POST", "/api/auth/login", `{"email":"integration@example.invalid","password":"Qd@927"}`, "")
+	w := call("POST", "/api/auth/login", `{"email":"integration@example.invalid","password":"Integration9!"}`, "")
 	if w.Code != 200 {
 		t.Fatalf("login: %d %s", w.Code, w.Body)
 	}
@@ -73,7 +73,7 @@ func TestIntegrationAuth(t *testing.T) {
 	if err := db.Order("idle_until DESC").First(&session).Error; err != nil {
 		t.Fatal(err)
 	}
-	login := `{"email":"integration@example.invalid","password":"Qd@927"}`
+	login := `{"email":"integration@example.invalid","password":"Integration9!"}`
 	other := call("POST", "/api/auth/login", login, "")
 	if other.Code != 200 || len(other.Result().Cookies()) == 0 {
 		t.Fatal("second device login failed")

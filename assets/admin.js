@@ -131,7 +131,7 @@ function adminOrderDetails(row,details,refresh) {
       if(order.Fulfillment==='delivery'&&(order.Status==='packed'||(order.Status==='shipped'&&!order.delivery_executive_id))) {
         await deliveryAssignment(order,route,actions,refresh);
       }
-      if(order.Fulfillment==='delivery'&&['shipped','delivered'].includes(order.Status)&&payment.Method==='cod'&&payment.AmountPaise>0&&['paid','pending'].includes(payment.Status)) {
+      if(order.Fulfillment==='delivery'&&order.Status==='delivered'&&payment.Method==='cod'&&payment.AmountPaise>0&&['paid','pending'].includes(payment.Status)) {
         const next=payment.Status==='paid'?'pending':'paid';
         const label=next==='pending'?'Reopen cash payment':'Confirm cash payment';
         btn(label,async()=>{
@@ -258,13 +258,7 @@ async function deliveryExecutiveAdmin() {
         } catch(error) {
           if(!view.isConnected)return;
           const message=$('message');
-          if(error.status===404 && location.origin==='http://127.0.0.1:4200'){
-            message.textContent='Executive deletion is available on the current local server. ';
-            const link=el('a','Open Delivery executives',message);
-            link.href='http://127.0.0.1:8080/admin?view=delivery-executives';
-          } else {
-            message.textContent=error.message;
-          }
+          message.textContent=error.message;
           message.scrollIntoView({block:'nearest'});
         } finally { remove.disabled=false; }
       },el('td','',row));
@@ -297,9 +291,9 @@ async function deliveryExecutiveAdmin() {
   create.elements.email.required=false;
   create.elements.email.placeholder='Email (optional)';
   create.elements.email.setAttribute('aria-label','Login email');
-  create.elements.password.placeholder='Password (6–15 characters: A–Z, a–z, 0–9, @ # $ % & !)';
+  create.elements.password.placeholder='Password';
   create.elements.password.setAttribute('aria-label','Initial password');
-  Object.assign(create.elements.password,{autocomplete:'new-password',minLength:6,maxLength:15,pattern:"[A-Za-z0-9@#$%&!]{6,15}"});
+  Object.assign(create.elements.password,{autocomplete:'new-password'});
   const save=create.querySelector('button[type=submit]')||create.querySelector('button');
   passwordChecklist(create.elements.password);
   save.textContent='Create delivery account';
@@ -650,7 +644,11 @@ async function recordList(title,path,page=1,search='',customer=null,openCustomer
       if(title==='Inventory') inventoryStockDot(row,tr);
       const [first,...rest]=columns;
       const firstCell=el('td','',tr);
-      for(const key of rest) el('td',title==='Admin orders'&&key==='Status'?orderStatusLabel(row.Status,row.Fulfillment):displayValue(key,row[key]),tr);
+      for(const key of rest) {
+        const cell=el('td',title==='Admin orders'&&key==='Status'?orderStatusLabel(row.Status,row.Fulfillment):displayValue(key,row[key]),tr);
+        if(title==='Admin orders' && key==='customer_name' && row.customer_is_guest) cell.append(' (guest)');
+        if(title==='Admin orders' && key==='DeliveryAddress') appendDeliveryMap(row,cell);
+      }
       if(title==='Inventory') inventoryActions(row,el('td','',tr),()=>reload());
       const detailRow=el('tr','',body);
       detailRow.className='record-detail-row';

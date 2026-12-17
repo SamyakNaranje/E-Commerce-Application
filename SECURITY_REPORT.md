@@ -1,39 +1,39 @@
-# Security review — Beauty Hub
+# Beauty Hub security review — 17 December 2026
 
-Status: partial source review and hardening; not a penetration test or production certification. Build, integration tests and vulnerability scan results are unverified.
+This review covers the Go application, MySQL configuration, authentication, authorization, checkout, guest tracking, handover, payment verification and dependencies. It combines source inspection, an isolated MySQL test database and a source-based Go vulnerability scan. Internet-facing penetration testing, infrastructure assessment and production certification remain outside this review.
 
-| Vulnerability / gap | Risk | Fix applied / remaining | Files |
-|---|---|---|---|
-| Unbounded DB connections | High | Pool limits, lifetime, startup ping timeout; per-query deadlines still require controller context propagation | config/database.go |
-| API flooding | High | Per-IP global 180/min and auth 10/min, bounded map; distributed limiter pending | middleware/security.go, routes/routes.go |
-| Oversized requests | High | 1 MiB body limit, 4 KiB query limit, request context deadline; handlers must honor context | middleware/security.go |
-| Weak registration passwords | Medium | bcrypt retained, 12–72 bytes and character classes | services/auth.go |
-| JWT malformed input | Medium | Length cap and issued-at validation; existing HS256 issuer and expiry checks retained; revocation pending | services/auth.go |
-| Missing login audit | Medium | Structured attempt/success/failure logs without passwords or tokens | controllers/auth.go |
-| Container root runtime | High | Non-root multi-stage image; image build and scan pending | Dockerfile, .dockerignore |
-| Dependency exposure | Unassessed | CI govulncheck configured; no results or verified upgrades yet | .github/workflows/ci.yml |
-| Cross-origin requests | High | Configured origin rejection; existing origin-based CSRF checks retained; explicit token CSRF and login CSRF review pending | middleware/security.go |
-| Inline script CSP | Medium | Existing headers retained; remove inline scripts and enforce strict CSP after browser tests | middleware/security.go |
-| HTTPS enforcement | High | Existing HSTS and secure cookies retained; trusted reverse proxy and HTTPS redirect configuration pending | main.go |
-| SQL injection / XSS / IDOR | Unassessed | Full controller and frontend review pending; no claim of complete coverage | controllers/, assets/, views/ |
-| Upload security | Unassessed | No multipart upload endpoint in inspected routes; URL-based image endpoint needs review | routes/routes.go, controllers/catalog.go |
-| Password reset/change | Unassessed | No such endpoints in inspected routes; secure implementation and audit pending | routes/routes.go |
-| DB privilege and secret management | High | Environment-based configuration retained; dedicated runtime role, private networking, secret rotation and history scan pending | config/database.go |
+## Findings and corrections
 
-## Production release gates
-- Run build, race tests, MySQL 8.0 integration tests, govulncheck and container scan; resolve findings.
-- Audit all SQL construction, input bounds, authorization, rendering sinks and state-changing endpoints.
-- Enforce HTTPS at a trusted reverse proxy; keep backend and database private. Configure APP_ORIGIN to the exact HTTPS origin, COOKIE_SECURE=true, unique random JWT_SECRET and a restricted database account. Never use demo credentials in production.
-- Add session revocation, explicit CSRF protection, durable audit logs and distributed rate limiting as needed.
-- Do not claim automatic UPI verification without a verified payment provider.
-- No UI redesign or business workflow change was intended in this pass.
+| Finding | Risk | Current protection |
+|---|---|---|
+| Application used the MySQL root account | High | A dedicated local account has privileges scoped to the shop schema. System-account access was verified to be denied. |
+| Unverified UPI references could reserve another customer's reference | High | Only verified payment settlement can reserve a reference. Old unverified reservations can be replaced. |
+| Distributed guessing of login credentials | High | Database-backed 15-attempt, 15-minute limits per identifier supplement existing IP limits. |
+| Guest checkout and tracking SMS abuse | High | Database-backed limits of 5 new orders per mobile per hour and 5 tracking SMS requests per mobile per 15 minutes. Existing order-specific limits and idempotency remain in use. |
+| Repeated attempts to guess a four-digit delivery OTP | High | Failed attempts are cumulative, with increasing cooldowns after each five failures, capped at one hour. |
+| Old password-reset codes survived password or login-phone changes | Medium | Outstanding reset records are invalidated transactionally on either change. |
+| Vulnerable indirect Go dependency (GO-2026-4503) | Medium | Updated filippo.io/edwards25519 to v1.1.1. The subsequent govulncheck scan reported no vulnerabilities. |
 
-## Additional hardening pass
-- High: API rate limiting (180/min/IP), strict unsafe-method origin checks, numeric path IDs, query/body bounds, context deadline and mutation audit logging: middleware/security.go, routes/routes.go.
-- High: strong registration password validation and JWT size/issued-at checks: services/auth.go.
-- High: bounded DB pool and startup ping: config/database.go.
-- High: HTTPS production configuration validation, private bind, trusted proxy configuration and generic panic recovery: main.go; Nginx TLS redirect template: deploy/nginx.conf.
-- Medium: non-root container bind configuration: Dockerfile.
-- High: govulncheck CI step: .github/workflows/ci.yml. No scan results verified; dependency upgrades remain pending.
-- Reviewed controller SQL query sites use placeholders and allowlisted sort. Full repository/history secret scan and runtime tests remain unverified.
-- Residual: explicit CSRF tokens, strict CSP without inline scripts, JWT revocation, password reset/change, secure binary uploads (not currently supported), DB least-privilege grants and statement timeout, distributed rate limits, durable audit logs and actual HTTPS deployment. Do not claim production readiness until these are resolved and tests pass. Rotate previously shared demo credentials before deployment.
+## Existing controls checked
+
+- Password hashing with bcrypt, revocable login sessions, role-specific endpoints and order ownership checks.
+- Signed payment events, verified settlement records and guarded order and payment state transitions.
+- Parameter-bound database queries and allowlisted sorting.
+- Secure production configuration, trusted proxy handling, origin checks, request limits and browser security headers.
+
+## Verification results
+
+- Go build and go vet passed.
+- All Go test packages passed on a dedicated MySQL 8.0 test server, including guest tracking, delivery handover, role restrictions, payment reference reuse and shared throttles.
+- govulncheck found no known vulnerabilities in the final Go dependency set.
+- The shared-database SMS test was scoped to its own orders to avoid counting unrelated test messages.
+
+## Before public deployment
+
+- Direct HTTPS is running on the LAN address at port 4200 with the updated binary and restricted database configuration. TLS 1.3 and certificate-chain validation passed, and plaintext HTTP on the LAN address was rejected. A previous loopback HTTP process remains to be stopped.
+- Local HTTPS uses a dedicated development CA, TLS 1.2 or newer and secure cookies. Windows denied automated installation of the CA into the current user trust store. Trust the public CA on each development device before use. Configure a publicly trusted production HTTPS origin and a private backend listener before public launch.
+- Rotate the SMS gateway credentials that were previously shared and audit production secrets.
+- Admin login remains password-only and the requested 6–15-character password format remains in effect. Use unique 15-character admin passwords. MFA and a higher password minimum would reduce account-takeover risk.
+- Registration and login-phone changes do not prove phone ownership. Add a verified identity workflow if required before public launch.
+- Configure a trusted UPI provider and webhook secret if automatic payment verification is required.
+- Perform an independent penetration test and deployment configuration review before public release.

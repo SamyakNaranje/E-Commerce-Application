@@ -23,6 +23,7 @@ type User struct {
  WholesaleApproved bool `gorm:"not null;default:false" json:"wholesale_approved"`
  Role string `gorm:"not null;default:customer;check:chk_users_role_v2,role IN ('admin','customer','delivery_executive')" json:"role"`
  Active bool `gorm:"not null;default:true" json:"active"`
+ Guest bool `gorm:"not null;default:false" json:"-"`
 }
 type Category struct {
  Base
@@ -30,20 +31,20 @@ type Category struct {
 }
 type Product struct {
  Base
- CategoryID uint64 `gorm:"not null;index" json:"category_id"`
+ CategoryID uint64 `gorm:"not null;index;index:idx_products_active_category,priority:2" json:"category_id"`
  Category Category `json:"category,omitempty"`
  Name string `gorm:"not null" json:"name"`
  Description string `json:"description"`
  SKU string `gorm:"size:80;uniqueIndex;not null" json:"sku"`
- Brand string `gorm:"size:100;not null;default:''" json:"brand"`
+ Brand string `gorm:"size:100;not null;default:'';index:idx_products_active_brand,priority:2" json:"brand"`
  Barcode string `gorm:"size:80;not null;default:''" json:"barcode"`
  ExpiryDate string `gorm:"size:10;not null;default:''" json:"expiry_date"`
  MRPPaise int64 `gorm:"not null;default:0" json:"mrp_paise"`
  PurchasePricePaise int64 `gorm:"not null;default:0" json:"-"`
  WholesalePricePaise int64 `gorm:"not null;default:0" json:"-"`
  WholesaleMinQuantity int64 `gorm:"not null;default:0" json:"-"`
- PricePaise int64 `gorm:"not null;check:price_paise >= 0" json:"price_paise"`
- Active bool `gorm:"not null;default:true" json:"active"`
+ PricePaise int64 `gorm:"not null;check:price_paise >= 0;index:idx_products_active_price,priority:2" json:"price_paise"`
+ Active bool `gorm:"not null;default:true;index:idx_products_active_category,priority:1;index:idx_products_active_brand,priority:1;index:idx_products_active_price,priority:1" json:"active"`
 }
 type ProductImage struct {
  Base
@@ -111,9 +112,14 @@ type Order struct {
  TotalPaise int64 `gorm:"check:total_paise >= 0"`
  Fulfillment string `gorm:"size:12;not null;default:delivery"`
  DeliveryDistanceMeters int
+ DeliveryLatitude *float64 `json:"delivery_latitude,omitempty"`
+ DeliveryLongitude *float64 `json:"delivery_longitude,omitempty"`
+ DeliveryMapAddress string `gorm:"size:700;not null;default:''" json:"delivery_map_address,omitempty"`
  AssignmentPending bool `gorm:"not null;default:false" json:"assignment_pending"`
  DeliveryExecutiveID *uint64 `gorm:"index" json:"delivery_executive_id,omitempty"`
  DeliveryAddress string `gorm:"not null"`
+ DeliveryPhone string `gorm:"size:10;not null;default:''" json:"-"`
+ ContactName string `gorm:"size:120;not null;default:''" json:"-"`
  Items []OrderItem
 }
 type OrderItem struct {
@@ -125,6 +131,7 @@ type OrderItem struct {
  Quantity int64 `gorm:"check:quantity > 0"`
  UnitCostPaise int64 `gorm:"not null;default:0" json:"-"`
  UnitPricePaise int64 `gorm:"check:unit_price_paise >= 0"`
+ MRPPaise *int64 `json:"mrp_paise,omitempty"`
 }
 type Payment struct {
  Base

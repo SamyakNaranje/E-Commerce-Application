@@ -1,5 +1,25 @@
 'use strict';
 
+if (location.port === '8080' && ['127.0.0.1', 'localhost'].includes(location.hostname)) {
+  const destination = new URL(location.href);
+  destination.port = '4200';
+  location.replace(destination.href);
+}
+
+const devRevision = document.querySelector('meta[name="shop-dev-revision"]')?.content;
+if (devRevision) {
+  (async function watchDevelopmentRevision() {
+    try {
+      const response = await fetch('/__dev/version', {cache:'no-store'});
+      if (response.ok && (await response.text()) !== devRevision) {
+        location.reload();
+        return;
+      }
+    } catch {}
+    setTimeout(watchDevelopmentRevision, 450);
+  })();
+}
+
 const sessionTracker = (() => {
   let timer;
   let deadline = 0;

@@ -19,8 +19,7 @@ func Security() gin.HandlerFunc {
  c.Header("X-Frame-Options","DENY")
  c.Header("Referrer-Policy","strict-origin-when-cross-origin")
  c.Header("Permissions-Policy","camera=(), microphone=(), geolocation=(self)")
- c.Header("Content-Security-Policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
- if os.Getenv("COOKIE_SECURE")!="false"{c.Header("Strict-Transport-Security","max-age=31536000")}
+ c.Header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
  if strings.HasPrefix(c.Request.URL.Path,"/api/"){
  c.Header("Cache-Control","no-store")
  if len(c.Request.URL.RawQuery)>2048 {c.AbortWithStatusJSON(400,gin.H{"error":"query too long"});return}

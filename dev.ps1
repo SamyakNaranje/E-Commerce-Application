@@ -1,4 +1,4 @@
-param([ValidateSet(8080)][int]$Port = 8080, [string]$BindAddress = '127.0.0.1', [switch]$Lan)
+param([ValidateSet(4200)][int]$Port = 4200, [string]$BindAddress = '127.0.0.1', [switch]$Lan)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 $server = $null
@@ -23,6 +23,14 @@ function Get-SourceState($roots, $filter) {
 function Publish-Revision {
     [IO.File]::WriteAllText($stamp, [guid]::NewGuid().ToString('N'))
 }
+function Get-Protocol {
+    $certificate = $env:TLS_CERT_FILE
+    if ($null -eq $certificate -and (Test-Path -LiteralPath '.env')) {
+        $setting = Get-Content -LiteralPath '.env' | Where-Object { $_ -match '^\s*TLS_CERT_FILE\s*=' } | Select-Object -First 1
+        if ($setting) { $certificate = ($setting -split '=', 2)[1].Trim().Trim([char[]]@('"', "'")) }
+    }
+    if ($certificate) { 'https' } else { 'http' }
+}
 try {
     if ($Lan -and $PSBoundParameters.ContainsKey('BindAddress')) { throw 'Choose either -Lan or -BindAddress.' }
     if ($Lan) { $BindAddress = [Net.IPAddress]::Any.ToString() }
@@ -36,7 +44,7 @@ try {
     $lastGo = $null
     $lastWeb = $null
     while ($true) {
-        $go = (Get-SourceState @('.') '(\.go$|^go\.(mod|sum)$|^\.env$)') -join "`n"
+        $go = (Get-SourceState @('.') '(\.go$|^go\.(mod|sum)$|^\.env$|^server\.(pem|key)$)') -join "`n"
         $web = (Get-SourceState @('views','assets') '.') -join "`n"
         if ($go -ne $lastGo) {
             $lastGo = $go
@@ -57,19 +65,20 @@ try {
                 $binary = $next
                 Publish-Revision
                 $server = Start-Process -FilePath $binary -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
+                $protocol = Get-Protocol
                 if ($Lan) {
-                    Write-Host "Serving http://127.0.0.1:$Port/ with live reload"
+                    Write-Host "Serving ${protocol}://127.0.0.1:$Port/ with live reload"
                     $interfaces = [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()
                     foreach ($adapter in $interfaces) {
                         if ($adapter.OperationalStatus -ne 'Up' -or $adapter.NetworkInterfaceType -eq 'Loopback') { continue }
                         foreach ($address in $adapter.GetIPProperties().UnicastAddresses) {
                             if ($address.Address.AddressFamily -eq 'InterNetwork' -and $address.Address.ToString() -notlike '169.254.*') {
-                                Write-Host "LAN ($($adapter.Name)) http://$($address.Address):$Port/"
+                                Write-Host "LAN ($($adapter.Name)) ${protocol}://$($address.Address):$Port/"
                             }
                         }
                     }
                 } else {
-                    Write-Host "Serving $([UriBuilder]::new('http', $BindAddress, $Port).Uri.AbsoluteUri) with live reload"
+                    Write-Host "Serving $([UriBuilder]::new($protocol, $BindAddress, $Port).Uri.AbsoluteUri) with live reload"
                 }
             } else { Write-Warning 'Build failed. Save a Go file to retry.' }
         } elseif ($web -ne $lastWeb -and $server) {

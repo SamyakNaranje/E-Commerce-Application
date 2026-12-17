@@ -1,0 +1,66 @@
+'use strict';
+function renderBeautyInvoice(doc, paper) {
+  const add=(tag,text,parent,className)=>{
+    const element=document.createElement(tag);
+    if(text)element.textContent=text;
+    if(className)element.className=className;
+    parent.append(element);
+    return element;
+  };
+  const money=value=>value?'₹'+Number(value).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
+  paper.classList.add('beauty-invoice');
+  const banner=add('header','',paper);
+  const brand=add('div','',banner);
+  add('strong',doc.Seller,brand);
+  add('span','Shopping invoice',brand);
+  const identity=add('div','',banner);
+  add('b','Invoice / '+doc.Number,identity);
+  add('span',doc.PaymentStatus,identity,'beauty-invoice-status');
+  const content=add('div','',paper,'beauty-invoice-content');
+  const facts=add('dl','',content,'beauty-invoice-facts');
+  for(const [label,value] of [
+    ['Order date (IST)',doc.OrderDate],['Payment recorded (IST)',doc.PaidDate],
+    ['Payment method',doc.Payment],['Coupon applied',doc.Coupon||'—'],['Transaction reference',doc.Reference]
+  ]) {
+    if(!value)continue;
+    const fact=add('div','',facts);
+    add('dt',label,fact);
+    add('dd',value,fact);
+  }
+  const address=add('section','',content,'beauty-invoice-address');
+  add('b',doc.AddressLabel,address);
+  add('strong',[doc.Customer,doc.Phone].filter(Boolean).join(' | '),address);
+  add('span',doc.Address,address);
+  add('h3','Your shopping',content);
+  const wrapper=add('div','',content,'beauty-invoice-items');
+  const table=add('table','',wrapper);
+  const head=add('tr','',add('thead','',table));
+  for(const label of ['Product','Qty','MRP / unit','Beauty Hub / unit','Total'])add('th',label,head).scope='col';
+  const body=add('tbody','',table);
+  for(const item of doc.Items||[]) {
+    const row=add('tr','',body);
+    for(const value of [item.Name,item.Quantity,money(item.MRP),money(item.UnitPrice),money(item.Total)])add('td',String(value),row);
+  }
+  if(!doc.MRPTotal)add('p','MRP was not recorded for every item. Only verified coupon savings are shown.',content,'beauty-invoice-note');
+  const summary=add('div','',content,'beauty-invoice-summary');
+  const comparison=add('section','',summary,'beauty-invoice-comparison');
+  add('b','Price comparison',comparison);
+  const comparisons=add('dl','',comparison);
+  const line=(parent,label,value)=>{
+    const row=add('div','',parent);
+    add('dt',label,row);
+    add('dd',value,row);
+  };
+  line(comparisons,'MRP total',doc.MRPTotal?money(doc.MRPTotal):'Not available');
+  line(comparisons,'Beauty Hub subtotal',money(doc.StoreSubtotal));
+  line(comparisons,doc.SavingsLabel,money(doc.Savings));
+  const totals=add('dl','',summary,'beauty-invoice-totals');
+  for(const total of doc.Totals)line(totals,total.Label,(total.Label==='Discount'&&Number(total.Value)>0?'−':'')+money(total.Value));
+  if(Number(doc.Savings)>0) {
+    const savings=add('section','',content,'beauty-invoice-savings');
+    add('b','Congratulations!',savings);
+    add('strong',money(doc.Savings),savings);
+    add('span','You saved on your shopping!',savings);
+  }
+  add('footer','Thank you for shopping with '+doc.Seller+'.',content);
+}

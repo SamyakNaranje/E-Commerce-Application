@@ -31,7 +31,7 @@ func deliveryAreaMessage() string {
  return "Delivery is unavailable for this address."
 }
 
-var phonePattern=regexp.MustCompile("^[6-9][0-9]{9}$")
+var phonePattern=regexp.MustCompile("^[0-9]{10}$")
 type addressInput struct{
  Recipient string `json:"recipient" binding:"required,max=120"`
  Phone string `json:"phone" binding:"required"`

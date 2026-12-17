@@ -32,9 +32,11 @@ func registerPages(r *gin.Engine, auth services.Auth) {
 	}
 
 	page := func(path string) gin.HandlerFunc {
+		serve := staticText(path, "text/html; charset=utf-8")
 		return func(c *gin.Context) {
 			if !dev {
-				c.File(path)
+				c.Header("Cache-Control", "private, no-store")
+				serve(c)
 				return
 			}
 			revision, err := os.ReadFile(stamp)
@@ -47,8 +49,8 @@ func registerPages(r *gin.Engine, auth services.Auth) {
 				c.Status(http.StatusInternalServerError)
 				return
 			}
-			script := `<script>(async function watch(){try{const r=await fetch('/__dev/version',{cache:'no-store'});if(r.ok&&(await r.text())!=='` + string(revision) + `'){location.reload();return}}catch{}setTimeout(watch,450)})();</script>`
-			c.Data(http.StatusOK, "text/html; charset=utf-8", bytes.Replace(html, []byte("</body>"), []byte(script+"</body>"), 1))
+			revisionMarker := `<meta name="shop-dev-revision" content="` + string(revision) + `">`
+			c.Data(http.StatusOK, "text/html; charset=utf-8", bytes.Replace(html, []byte("</head>"), []byte(revisionMarker+"</head>"), 1))
 		}
 	}
 	storefront := page("views/live-storefront.html")

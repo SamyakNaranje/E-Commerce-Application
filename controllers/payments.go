@@ -88,7 +88,7 @@ func (h Payments) Reference(c *gin.Context) {
 			return errUPIWindowExpired
 		}
 		reference := paymentReference(in.Reference)
-		if err := claimPaymentReference(tx, p.ID, reference); err != nil {
+		if err := checkVerifiedPaymentReference(tx, p.ID, reference); err != nil {
 			return err
 		}
 		if err := tx.Model(&p).Updates(map[string]interface{}{"reference": reference, "status": "submitted"}).Error; err != nil {

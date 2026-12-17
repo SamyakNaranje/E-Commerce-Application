@@ -56,8 +56,7 @@ func (a Auth) RequestPasswordReset(ctx context.Context, identifier string) error
 		return err
 	}
 	if mobile {
-		gateway, err := url.Parse(os.Getenv("RESET_SMS_URL"))
-		if err != nil || gateway.Scheme != "https" || gateway.Host == "" || gateway.User != nil || os.Getenv("RESET_SMS_TOKEN") == "" {
+		if !SMSRelayConfigured() {
 			return ErrResetUnavailable
 		}
 	} else if os.Getenv("SMTP_ADDRESS") == "" || !validEmail(os.Getenv("SMTP_FROM")) {
@@ -204,6 +203,11 @@ func sendResetEmail(ctx context.Context, to, message string) error {
 	return nil
 }
 
+func SMSRelayConfigured() bool {
+	gateway, err := url.Parse(os.Getenv("RESET_SMS_URL"))
+	return err == nil && gateway.Scheme == "https" && gateway.Hostname() != "" && gateway.User == nil && os.Getenv("RESET_SMS_TOKEN") != ""
+}
+
 func sendResetSMS(ctx context.Context, to, message string) error {
 	body, err := json.Marshal(map[string]string{"to": to, "message": message})
 	if err != nil {
@@ -223,7 +227,7 @@ func sendResetSMS(ctx context.Context, to, message string) error {
 	defer res.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 2048))
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return errors.New("SMS relay rejected the reset request")
+		return errors.New("SMS relay rejected the message")
 	}
 	return nil
 }

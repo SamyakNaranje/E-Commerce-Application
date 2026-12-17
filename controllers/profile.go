@@ -1,11 +1,13 @@
 package controllers
 
 import (
- "errors"
- mysql "github.com/go-sql-driver/mysql"
+	"errors"
 	"github.com/SamyakNaranje/E-Commerce-Application/models"
 	"github.com/SamyakNaranje/E-Commerce-Application/services"
 	"github.com/gin-gonic/gin"
+	mysql "github.com/go-sql-driver/mysql"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"net/http"
 	"strings"
 )
@@ -33,9 +35,8 @@ func (a Auth) UpdateProfile(c *gin.Context) {
 		return
 	}
 	input.Name = strings.TrimSpace(input.Name)
-	input.Phone = strings.TrimSpace(input.Phone)
 	if input.Name == "" || (input.Phone != "" && !phonePattern.MatchString(input.Phone)) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Enter a name and a valid 10-digit Indian mobile number."})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Enter a name and a 10-digit mobile number."})
 		return
 	}
 	user := c.MustGet("user").(models.User)
@@ -80,12 +81,29 @@ func (a Auth) UpdateProfile(c *gin.Context) {
 		}
 		updates["profile_photo"] = photo
 	}
-	if err := a.Service.DB.WithContext(c.Request.Context()).Model(&user).Updates(updates).Error; err != nil {
-      var duplicate *mysql.MySQLError
-      if errors.As(err,&duplicate) && duplicate.Number==1062 && input.Phone!="" {
-        c.JSON(http.StatusConflict, gin.H{"error":"This mobile number is already linked to another account."})
-        return
-      }
+	err := a.Service.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		var current models.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, user.ID).Error; err != nil {
+			return err
+		}
+		previousLoginPhone := ""
+		if current.LoginPhone != nil {
+			previousLoginPhone = *current.LoginPhone
+		}
+		if err := tx.Model(&user).Updates(updates).Error; err != nil {
+			return err
+		}
+		if user.Role == "customer" && previousLoginPhone != input.Phone {
+			return tx.Where("user_id = ?", user.ID).Delete(&models.PasswordReset{}).Error
+		}
+		return nil
+	})
+	if err != nil {
+		var duplicate *mysql.MySQLError
+		if errors.As(err, &duplicate) && duplicate.Number == 1062 && input.Phone != "" {
+			c.JSON(http.StatusConflict, gin.H{"error": "This mobile number is already linked to another account."})
+			return
+		}
 		catalogError(c, err)
 		return
 	}

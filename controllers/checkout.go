@@ -13,6 +13,7 @@ import (
  "github.com/SamyakNaranje/E-Commerce-Application/services"
 )
 type Checkout struct{DB *gorm.DB}
+var errCheckoutPhone=errors.New("delivery address phone must contain ten digits")
 var errDeliveryArea=errors.New("delivery address outside service area")
 type minimumDeliveryOrder int64
 func (amount minimumDeliveryOrder) Error() string {return fmt.Sprintf("Home delivery requires an order of at least ₹%.2f. Free shop pickup is available.",float64(amount)/100)}
@@ -58,8 +59,7 @@ func (h Checkout) AvailableCoupons(c *gin.Context) {
 
 func (h Checkout) Options(c *gin.Context) { c.JSON(200,gin.H{"upi_available":upiAddress()!=""}) }
 
-func (h Checkout) Place(c *gin.Context){
- var in struct{
+type checkoutInput struct{
  AddressID uint64 `json:"address_id"`
  Fulfillment string `json:"fulfillment" binding:"omitempty,oneof=delivery pickup"`
  Recipient string `json:"recipient" binding:"max=120"`
@@ -69,11 +69,12 @@ func (h Checkout) Place(c *gin.Context){
  Method string `json:"method" binding:"required,oneof=upi cod"`
  Key string `json:"idempotency_key" binding:"required,min=16,max=100"`
  }
+func (h Checkout) Place(c *gin.Context){
+ var in checkoutInput
  if c.ShouldBindJSON(&in)!=nil{c.JSON(400,gin.H{"error":"invalid checkout"});return}
  if in.Fulfillment=="" {in.Fulfillment="delivery"}
  in.Recipient=strings.TrimSpace(in.Recipient)
  if in.Fulfillment=="pickup" && in.Recipient=="" {in.Recipient=c.MustGet("user").(models.User).Name}
- in.Phone=strings.TrimSpace(in.Phone)
  if (in.Fulfillment=="delivery" && in.AddressID==0) || (in.Fulfillment=="pickup" && (in.Recipient=="" || !phonePattern.MatchString(in.Phone))) {
   c.JSON(400,gin.H{"error":"Enter a delivery address or a name and mobile number for pickup."})
   return
@@ -86,13 +87,30 @@ func (h Checkout) Place(c *gin.Context){
  if e:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).First(&u,uid).Error;e!=nil{return e}
  e:=tx.Where("user_id = ? AND checkout_key = ?",uid,in.Key).First(&order).Error
  if e==nil{return nil};if !errors.Is(e,gorm.ErrRecordNotFound){return e}
+ err := placeOrder(tx, in, u, &order, false)
+ placed = err == nil
+ return err
+ })
+ if checkoutFailed(c, err, in.Method) {return}
+ if placed {slog.Info("Order placed","user_id",uid,"order_id",order.ID,"total_paise",order.TotalPaise,"payment_method",in.Method)}
+ invoice,err:=invoiceForOrder(h.DB.WithContext(c.Request.Context()),order)
+ if err!=nil {c.JSON(200,order);return}
+ c.JSON(200,struct{models.Order; Invoice invoiceDocument `json:"invoice"`}{order,invoice})
+}
+
+func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Order, guest bool) error {
+ uid:=u.ID
  address:=fmt.Sprintf("Pickup at %s · %s, %s",pickupAddress(),in.Recipient,in.Phone)
+ deliveryPhone:=in.Phone
+ contactName:=in.Recipient
+ mapAddress:=""
  quote:=deliveryQuote{}
  var area models.DeliveryArea
  if in.Fulfillment=="delivery" {
   var addr models.Address
   if e:=tx.Where("id = ? AND user_id = ?",in.AddressID,uid).First(&addr).Error;e!=nil{return e}
   if !deliveryPINAllowed(addr.PostalCode) || !deliveryCityAllowed(addr.City){return errDeliveryArea}
+ if !phonePattern.MatchString(addr.Phone){return errCheckoutPhone}
   if e:=tx.Where("postal_code = ? AND active = ?",addr.PostalCode,true).First(&area).Error;e!=nil{return e}
   var e error
   quote,e=distanceQuote(in.deliveryPoint,area.ChargePaise)
@@ -100,6 +118,9 @@ func (h Checkout) Place(c *gin.Context){
   recipient:=in.Recipient
   if recipient=="" {recipient=addr.Recipient}
   address=fmt.Sprintf("%s, %s, %s, %s, %s",recipient,addr.Phone,addr.Line,addr.City,addr.PostalCode)
+  deliveryPhone=addr.Phone
+  contactName=recipient
+  mapAddress=fmt.Sprintf("%s, %s, %s",addr.Line,addr.City,addr.PostalCode)
  }
  var cart []models.CartItem
  if e:=tx.Where("user_id = ?",uid).Order("product_id ASC").Find(&cart).Error;e!=nil{return e}
@@ -114,7 +135,9 @@ func (h Checkout) Place(c *gin.Context){
  if _,e:=services.AdjustTx(tx,p.ID,-row.Quantity,"checkout");e!=nil{return e}
  unitPrice:=p.SellingPrice(u,row.Quantity)
  subtotal+=row.Quantity*unitPrice
- items=append(items,models.OrderItem{ProductID:p.ID,ProductName:p.Name,Quantity:row.Quantity,UnitPricePaise:unitPrice,UnitCostPaise:p.PurchasePricePaise})
+ item:=models.OrderItem{ProductID:p.ID,ProductName:p.Name,Quantity:row.Quantity,UnitPricePaise:unitPrice,UnitCostPaise:p.PurchasePricePaise}
+ if p.MRPPaise>0 && p.MRPPaise<=1000000000 {item.MRPPaise=&p.MRPPaise}
+ items=append(items,item)
  }
  if area.MinOrderPaise>0 && subtotal<area.MinOrderPaise {
   return minimumDeliveryOrder(area.MinOrderPaise)
@@ -134,30 +157,40 @@ func (h Checkout) Place(c *gin.Context){
  total:=subtotal-discount+quote.Charge
  if in.Method=="upi" && total>0 && upiAddress()=="" {return errUPIUnavailable}
  if total==0 {in.Method="cod"}
- order=models.Order{UserID:uid,CheckoutKey:in.Key,Status:"pending",TotalPaise:total,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address}
- if e:=tx.Create(&order).Error;e!=nil{return e}
+ *order=models.Order{UserID:uid,CheckoutKey:in.Key,Status:"pending",TotalPaise:total,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address,DeliveryPhone:deliveryPhone,ContactName:contactName}
+ if guest && in.Fulfillment=="delivery" {
+  order.DeliveryLatitude=in.Latitude
+  order.DeliveryLongitude=in.Longitude
+ }
+ order.DeliveryMapAddress=mapAddress
+ if e:=tx.Create(order).Error;e!=nil{return e}
  for i:=range items{items[i].OrderID=order.ID}
  if e:=tx.Create(&items).Error;e!=nil{return e}
  if e:=tx.Create(&models.Payment{OrderID:order.ID,Method:in.Method,Status:"pending",AmountPaise:order.TotalPaise}).Error;e!=nil{return e}
  if e:=tx.Where("user_id = ?",uid).Delete(&models.CartItem{}).Error;e!=nil{return e}
- if e:=notifyCustomer(tx,order,fmt.Sprintf("Order #%d was placed.",order.ID));e!=nil{return e}
- order.Items=items
- placed=true
- return nil
- })
- if errors.Is(err,errUPIUnavailable){c.JSON(409,gin.H{"code":"upi_unavailable","error":err.Error()});return}
- if errors.Is(err,errCheckoutCoupon){c.JSON(409,gin.H{"code":"coupon_unavailable","error":err.Error()});return}
- var minimum minimumDeliveryOrder
- if errors.As(err,&minimum){c.JSON(409,gin.H{"error":minimum.Error()});return}
- if errors.Is(err,errDeliveryLocation) || errors.Is(err,errDeliveryDistance) {c.JSON(409,gin.H{"error":err.Error()});return}
- if errors.Is(err,errDeliveryArea){c.JSON(409,gin.H{"error":deliveryAreaMessage()});return}
- if errors.Is(err,errCheckout)||errors.Is(err,services.ErrInvalidStock)||errors.Is(err,gorm.ErrRecordNotFound){c.JSON(409,gin.H{"error":"checkout unavailable: verify cart, stock, address and coupon"});return}
- if err!=nil{
-  if in.Method=="upi" {paymentError(c,err)} else {catalogError(c,err)}
-  return
+ if e:=notifyCustomer(tx,*order,models.OrderPlacedMessage(order.ID));e!=nil{return e}
+ if phonePattern.MatchString(order.DeliveryPhone) {
+  sms:=models.NewOrderEventSMS(order.ID,models.OrderSMSPlaced,order.DeliveryPhone,order.ContactName)
+  if e:=tx.Create(&sms).Error;e!=nil{return e}
  }
- if placed {slog.Info("Order placed","user_id",uid,"order_id",order.ID,"total_paise",order.TotalPaise,"payment_method",in.Method)}
- c.JSON(200,order)
+ order.Items=items
+ return nil
+}
+
+func checkoutFailed(c *gin.Context, err error, method string) bool {
+ if errors.Is(err,errUPIUnavailable){c.JSON(409,gin.H{"code":"upi_unavailable","error":err.Error()});return true}
+ if errors.Is(err,errCheckoutCoupon){c.JSON(409,gin.H{"code":"coupon_unavailable","error":err.Error()});return true}
+ var minimum minimumDeliveryOrder
+ if errors.As(err,&minimum){c.JSON(409,gin.H{"error":minimum.Error()});return true}
+ if errors.Is(err,errDeliveryLocation) || errors.Is(err,errDeliveryDistance) {c.JSON(409,gin.H{"error":err.Error()});return true}
+ if errors.Is(err,errCheckoutPhone){c.JSON(400,gin.H{"error":"Update the saved delivery address with a 10-digit mobile number."});return true}
+ if errors.Is(err,errDeliveryArea){c.JSON(409,gin.H{"error":deliveryAreaMessage()});return true}
+ if errors.Is(err,errCheckout)||errors.Is(err,services.ErrInvalidStock)||errors.Is(err,gorm.ErrRecordNotFound){c.JSON(409,gin.H{"error":"checkout unavailable: verify cart, stock, address and coupon"});return true}
+ if err!=nil{
+  if method=="upi" {paymentError(c,err)} else {catalogError(c,err)}
+  return true
+ }
+ return false
 }
 func (h Checkout) CreateCoupon(c *gin.Context){
  var in struct{Code string `json:"code" binding:"required,max=80"`;Percent int64 `json:"discount_percent" binding:"gte=0,lte=100"`;Fixed int64 `json:"discount_paise" binding:"gte=0,lte=1000000000"`;Minimum int64 `json:"minimum_subtotal_paise" binding:"gte=0,lte=1000000000"`;Expires time.Time `json:"expires_at" binding:"required"`}

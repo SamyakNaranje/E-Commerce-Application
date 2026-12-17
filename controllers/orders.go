@@ -41,7 +41,7 @@ func (h Orders) list(c *gin.Context,admin bool){
  if e:=q.Count(&total).Error;e!=nil{catalogError(c,e);return}
  rows:=[]models.Order{}
  if admin {
-  q=q.Preload("User",func(db *gorm.DB)*gorm.DB{return db.Select("id","name","email")})
+  q=q.Preload("User",func(db *gorm.DB)*gorm.DB{return db.Select("id","name","email","guest")})
  }
  if e:=q.Preload("Items").Order("id DESC").Limit(20).Offset((page-1)*20).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return}
  ids:=make([]uint64,0,len(rows))
@@ -58,10 +58,11 @@ func (h Orders) list(c *gin.Context,admin bool){
    PaymentStatus string `json:"payment_status"`
    CustomerName string `json:"customer_name"`
    CustomerEmail *string `json:"customer_email"`
+   CustomerIsGuest bool `json:"customer_is_guest"`
   }
   result:=make([]adminOrder,0,len(rows))
   for _,row:=range rows {
-   result=append(result,adminOrder{Order:row,PaymentStatus:statuses[row.ID],CustomerName:row.User.Name,CustomerEmail:row.User.Email})
+   result=append(result,adminOrder{Order:row,PaymentStatus:statuses[row.ID],CustomerName:row.User.Name,CustomerEmail:row.User.Email,CustomerIsGuest:row.User.Guest})
   }
   c.JSON(200,gin.H{"items":result,"total":total,"page":page})
   return
@@ -77,7 +78,7 @@ func (h Orders) list(c *gin.Context,admin bool){
   status:=statuses[row.ID]
   result=append(result,customerOrder{Order:row,PaymentStatus:status,CanCancel:allowedOrderTransition(row.Status,"cancelled","",status,false),CanInvoice:status!=""})
  }
- c.JSON(200,gin.H{"items":result,"total":total,"page":page})
+ c.JSON(200,gin.H{"items":result,"total":total,"page":page,"delivery_otp_enabled":true})
 }
 func(h Orders) List(c *gin.Context){h.list(c,false)}
 func(h Orders) AdminList(c *gin.Context){h.list(c,true)}
@@ -91,6 +92,10 @@ func(h Orders) detail(c *gin.Context,admin bool){
  history:=[]models.OrderEvent{}
  if e:=h.DB.Where("order_id = ?",o.ID).Order("id ASC").Find(&history).Error;e!=nil{catalogError(c,e);return}
  result:=gin.H{"order":o,"payment":p,"history":history}
+ if !admin {
+  result["delivery_otp_enabled"]=true
+  if doc,err:=invoiceForOrder(h.DB.WithContext(c.Request.Context()),o);err==nil {result["invoice"]=doc}
+ }
  c.JSON(200,result)
 }
 func(h Orders) Detail(c *gin.Context){h.detail(c,false)}
@@ -153,6 +158,10 @@ func(h Orders) AdminStatus(c *gin.Context){
 func(h Orders) ExecutiveStatus(c *gin.Context){
  var in struct{Status string `json:"status" binding:"required,oneof=shipped delivered"`}
  if c.ShouldBindJSON(&in)!=nil{c.JSON(400,gin.H{"error":"Choose dispatch or delivered."});return}
+ if in.Status=="delivered" {
+  c.JSON(409,gin.H{"error":"Verify the customer’s delivery code to complete handover."})
+  return
+ }
  h.transition(c,in.Status,"delivery_executive")
 }
 

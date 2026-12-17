@@ -53,17 +53,23 @@ func paymentReference(value string) string {
 	return strings.ToUpper(strings.TrimSpace(value))
 }
 
-func claimPaymentReference(tx *gorm.DB, paymentID uint64, reference string) error {
+func checkVerifiedPaymentReference(tx *gorm.DB, paymentID uint64, reference string) error {
 	if !upiReferencePattern.MatchString(reference) {
 		return errPaymentState
 	}
-	// Preserve protection for payments recorded before reference claiming was introduced.
 	var duplicates int64
-	if err := tx.Model(&models.Payment{}).Where("method = ? AND id <> ? AND UPPER(TRIM(reference)) = ?", "upi", paymentID, reference).Count(&duplicates).Error; err != nil {
+	if err := tx.Model(&models.Payment{}).Where("method = ? AND status = ? AND id <> ? AND UPPER(TRIM(reference)) = ?", "upi", "paid", paymentID, reference).Count(&duplicates).Error; err != nil {
 		return err
 	}
 	if duplicates != 0 {
 		return errUsedPaymentReference
+	}
+	return nil
+}
+
+func claimPaymentReference(tx *gorm.DB, paymentID uint64, reference string) error {
+	if err := checkVerifiedPaymentReference(tx, paymentID, reference); err != nil {
+		return err
 	}
 	claim := models.PaymentReferenceClaim{Reference: reference, PaymentID: paymentID}
 	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&claim).Error; err != nil {
@@ -73,7 +79,17 @@ func claimPaymentReference(tx *gorm.DB, paymentID uint64, reference string) erro
 		return err
 	}
 	if claim.PaymentID != paymentID {
-		return errUsedPaymentReference
+		// Earlier app versions reserved references on unverified submissions.
+		// An obsolete claim cannot block a subsequently verified settlement.
+		var claimedPayment models.Payment
+		err := tx.Select("id", "status").First(&claimedPayment, claim.PaymentID).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && claimedPayment.Status == "paid" {
+			return errUsedPaymentReference
+		}
+		return tx.Model(&claim).Update("payment_id", paymentID).Error
 	}
 	return nil
 }

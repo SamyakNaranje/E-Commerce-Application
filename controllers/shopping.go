@@ -22,13 +22,19 @@ func cartTotals(db *gorm.DB,user models.User)([]gin.H,int64,error){
  if err:=db.Preload("Product").Where("user_id = ?",user.ID).Order("id").Find(&rows).Error;err!=nil{return nil,0,err}
  var total int64
  items:=[]gin.H{}
+ quantities:=make(map[uint64]int64,len(rows))
+ if len(rows)>0{
+  ids:=make([]uint64,0,len(rows))
+  for _,row:=range rows{ids=append(ids,row.ProductID)}
+  var stocks []models.Inventory
+  if err:=db.Select("product_id","quantity").Where("product_id IN ?",ids).Find(&stocks).Error;err!=nil{return nil,0,err}
+  for _,stock:=range stocks{quantities[stock.ProductID]=stock.Quantity}
+ }
+ now:=time.Now()
  for _,r:=range rows{
- var stock models.Inventory
- err:=db.First(&stock,"product_id = ?",r.ProductID).Error
- if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound){return nil,0,err}
  unitPrice:=r.Product.SellingPrice(user,r.Quantity)
  subtotal:=r.Quantity*unitPrice
- available:=r.Product.Active && !r.Product.Expired(time.Now()) && stock.Quantity>=r.Quantity
+ available:=r.Product.Active && !r.Product.Expired(now) && quantities[r.ProductID]>=r.Quantity
  if available{total+=subtotal}
  items=append(items,gin.H{"product":r.Product,"quantity":r.Quantity,"subtotal_paise":subtotal,"unit_price_paise":unitPrice,"available":available})
  }

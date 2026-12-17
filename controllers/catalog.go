@@ -45,27 +45,33 @@ func (h Catalog) List(c *gin.Context){
  if q.Preload("Category").Order(sort).Limit(pageSize).Offset((page-1)*pageSize).Find(&items).Error!=nil {c.JSON(500,gin.H{"error":"catalog unavailable"});return}
  ids:=make([]uint64,0,len(items))
  for _,p:=range items{ids=append(ids,p.ID)}
- images:=[]models.ProductImage{}
- if len(ids)>0{if err:=h.DB.Where("product_id IN ?",ids).Order("id ASC").Find(&images).Error;err!=nil{catalogError(c,err);return}}
+ images:=[]catalogImage{}
+ db:=h.DB.WithContext(c.Request.Context())
+ if len(ids)>0{
+  firstIDs:=db.Model(&models.ProductImage{}).Select("MIN(id)").Where("product_id IN ?",ids).Group("product_id")
+  if err:=db.Model(&models.ProductImage{}).Select(catalogImageColumns).Where("id IN (?)",firstIDs).Scan(&images).Error;err!=nil{catalogError(c,err);return}
+ }
  quantities:=map[uint64]int64{}
  if len(ids)>0{
   var stocks []models.Inventory
-  if err:=h.DB.Where("product_id IN ?",ids).Find(&stocks).Error;err!=nil {catalogError(c,err);return}
+  if err:=db.Select("product_id","quantity").Where("product_id IN ?",ids).Find(&stocks).Error;err!=nil {catalogError(c,err);return}
   for _,stock:=range stocks {quantities[stock.ProductID]=stock.Quantity}
  }
  first:=map[uint64]string{}
- for _,im:=range images{if _,ok:=first[im.ProductID];!ok{first[im.ProductID]=im.URL}}
+ for _,im:=range images{first[im.ProductID]=im.publicURL()}
  result:=make([]gin.H,0,len(items))
  for _,p:=range items{result=append(result,gin.H{"id":p.ID,"name":p.Name,"description":p.Description,"sku":p.SKU,"brand":p.Brand,"mrp_paise":p.MRPPaise,"expiry_date":p.ExpiryDate,"category_id":p.CategoryID,"category":p.Category,"price_paise":p.PricePaise,"active":p.Active,"available":quantities[p.ID]>0 && !p.Expired(time.Now()),"image":first[p.ID]})}
  c.JSON(200,gin.H{"items":result,"total":total,"page":page,"page_size":pageSize})
 }
 func (h Catalog) Detail(c *gin.Context){
+ db:=h.DB.WithContext(c.Request.Context())
  var p models.Product
- if err:=h.DB.Preload("Category").Where("id = ? AND active = ?",c.Param("id"),true).First(&p).Error;err!=nil {catalogError(c,err);return}
- images:=[]models.ProductImage{}
+ if err:=db.Preload("Category").Where("id = ? AND active = ?",c.Param("id"),true).First(&p).Error;err!=nil {catalogError(c,err);return}
+ images:=[]catalogImage{}
  var stock models.Inventory
- if h.DB.Where("product_id = ?",p.ID).Find(&images).Error!=nil {c.JSON(500,gin.H{"error":"catalog unavailable"});return}
- err:=h.DB.First(&stock,"product_id = ?",p.ID).Error
+ if db.Model(&models.ProductImage{}).Select(catalogImageColumns).Where("product_id = ?",p.ID).Order("id ASC").Scan(&images).Error!=nil {c.JSON(500,gin.H{"error":"catalog unavailable"});return}
+ for i:=range images{images[i].URL=images[i].publicURL()}
+ err:=db.First(&stock,"product_id = ?",p.ID).Error
  if err!=nil && !errors.Is(err,gorm.ErrRecordNotFound){catalogError(c,err);return}
  c.JSON(200,gin.H{"product":p,"images":images,"available":stock.Quantity>0 && !p.Expired(time.Now())})
 }
@@ -149,6 +155,9 @@ func(h Catalog) CategoryPreviews(c *gin.Context) {
   Name string `json:"name"`
   SKU string `json:"sku"`
   Image string `json:"image"`
+  ImageID uint64 `json:"-"`
+  ImageUpdatedAt *time.Time `json:"-"`
+  Embedded bool `json:"-"`
  }{}
  err:=h.DB.WithContext(c.Request.Context()).Raw(`
   WITH ranked AS (
@@ -158,11 +167,20 @@ func(h Catalog) CategoryPreviews(c *gin.Context) {
    JOIN inventories i ON i.product_id = p.id AND i.quantity > 0
    WHERE p.active = TRUE AND (p.expiry_date = '' OR p.expiry_date >= ?)
   )
-  SELECT ranked.category_id, ranked.name, ranked.sku,
-   COALESCE((SELECT pi.url FROM product_images pi WHERE pi.product_id = ranked.id ORDER BY pi.id LIMIT 1),'') AS image
-  FROM ranked WHERE ranked.row_num = 1
+  SELECT ranked.category_id, ranked.name, ranked.sku, COALESCE(pi.id,0) AS image_id,
+   pi.updated_at AS image_updated_at,
+   COALESCE(CASE WHEN LEFT(pi.url,23) = 'data:image/jpeg;base64,' THEN '' ELSE pi.url END,'') AS image,
+   COALESCE(LEFT(pi.url,23) = 'data:image/jpeg;base64,',FALSE) AS embedded
+  FROM ranked LEFT JOIN product_images pi ON pi.id = (SELECT MIN(id) FROM product_images WHERE product_id = ranked.id)
+  WHERE ranked.row_num = 1
  `,models.ShopDate(time.Now())).Scan(&previews).Error
  if err!=nil{catalogError(c,err);return}
+ for i:=range previews{
+  preview:=&previews[i]
+  if preview.Embedded && preview.ImageUpdatedAt!=nil{
+   preview.Image=(catalogImage{ID:preview.ImageID,UpdatedAt:*preview.ImageUpdatedAt,Embedded:true}).publicURL()
+  }
+ }
  c.JSON(200,previews)
 }
 

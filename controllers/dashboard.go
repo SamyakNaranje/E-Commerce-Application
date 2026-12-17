@@ -31,7 +31,7 @@ func(h Dashboard) Summary(c *gin.Context){
  if err!=nil {catalogError(c,err);return}
  out["gross_margin_costed_orders_paise"]=margin
  for _,v:=range []struct{key string;model interface{};where string}{
- {"customers",&models.User{},"role = 'customer'"},
+ {"customers",&models.User{},"role = 'customer' AND guest = false"},
  {"orders",&models.Order{},"1=1"},
  {"orders_to_confirm",&models.Order{},confirmQueue},
  {"orders_to_pack",&models.Order{},packingQueue},
@@ -110,14 +110,14 @@ func(h Dashboard) Customers(c *gin.Context){
  page,e:=strconv.Atoi(c.DefaultQuery("page","1"))
  if e!=nil||page<1||page>100000{c.JSON(400,gin.H{"error":"invalid page"});return}
  rows:=[]models.User{}
- if e:=h.DB.Omit("ProfilePhoto","PasswordHash").Where("role = ?","customer").Order("id DESC").Limit(50).Offset((page-1)*50).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return};c.JSON(200,rows)
+ if e:=h.DB.Omit("ProfilePhoto","PasswordHash").Where("role = ? AND guest = false","customer").Order("id DESC").Limit(50).Offset((page-1)*50).Scopes(adminListPage(c)).Find(&rows).Error;e!=nil{catalogError(c,e);return};c.JSON(200,rows)
 }
 
 func (h Dashboard) CustomerPhoto(c *gin.Context) {
  var customer models.User
  err := h.DB.WithContext(c.Request.Context()).
   Select("id", "profile_photo").
-  Where("id = ? AND role = ?", c.Param("id"), "customer").
+  Where("id = ? AND role = ? AND guest = false", c.Param("id"), "customer").
   First(&customer).Error
  if err != nil {
   catalogError(c, err)

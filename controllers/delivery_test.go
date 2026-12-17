@@ -6,7 +6,7 @@ func TestDeliveryPIN(t *testing.T){
  }
 }
 func TestDeliveryPhone(t *testing.T){
- for _,v:=range []struct{s string;ok bool}{{"9876543210",true},{"6123456789",true},{"5123456789",false},{"123",false},{"abcdefghij",false}}{
+ for _,v:=range []struct{s string;ok bool}{{"9876543210",true},{"6123456789",true},{"5123456789",true},{"123",false},{"abcdefghij",false}}{
  if phonePattern.MatchString(v.s)!=v.ok{t.Errorf("phone %q",v.s)}
  }
 }

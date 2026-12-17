@@ -38,7 +38,7 @@ func (h Orders) CreateDeliveryExecutive(c *gin.Context) {
 		Password string `json:"password" binding:"required,max=72"`
 	}
 	if c.ShouldBindJSON(&in) != nil {
-		c.JSON(400, gin.H{"error": "Enter the executive’s name, username and a password of 6 to 15 characters from A–Z, a–z, 0–9 and @ # $ % & !."})
+		c.JSON(400, gin.H{"error": "Enter the executive’s name, username and password."})
 		return
 	}
 	auth := services.Auth{DB: h.DB.WithContext(c.Request.Context())}
@@ -172,17 +172,22 @@ func (h Orders) AcceptDelivery(c *gin.Context) {
 }
 
 type executiveOrder struct {
-	AssignmentPending bool      `json:"assignment_pending"`
-	Mine              bool      `json:"mine"`
-	Unassigned        bool      `json:"unassigned"`
-	ID                uint64    `json:"id"`
-	CreatedAt         time.Time `json:"created_at"`
-	Status            string    `json:"status"`
-	DeliveryAddress   string    `json:"delivery_address"`
-	AmountPaise       int64     `json:"amount_paise"`
-	CashDue           bool      `json:"cash_due"`
-	PaymentStatus     string    `json:"payment_status"`
-	CanMarkPayment    bool      `json:"can_mark_payment"`
+	AssignmentPending  bool                `json:"assignment_pending"`
+	Mine               bool                `json:"mine"`
+	Unassigned         bool                `json:"unassigned"`
+	ID                 uint64              `json:"id"`
+	CreatedAt          time.Time           `json:"created_at"`
+	Status             string              `json:"status"`
+	DeliveryAddress    string              `json:"delivery_address"`
+	DeliveryMapAddress string              `json:"delivery_map_address,omitempty"`
+	DeliveryLatitude   *float64            `json:"delivery_latitude,omitempty"`
+	DeliveryLongitude  *float64            `json:"delivery_longitude,omitempty"`
+	AmountPaise        int64               `json:"amount_paise"`
+	CashDue            bool                `json:"cash_due"`
+	PaymentStatus      string              `json:"payment_status"`
+	CanHandover        bool                `json:"can_handover"`
+	GuestOrder         bool                `json:"guest_order"`
+	DeliveryCode       *deliveryCodeStatus `gorm:"-" json:"delivery_code,omitempty"`
 }
 
 func (h Orders) ExecutiveOrders(c *gin.Context) {
@@ -201,9 +206,12 @@ func (h Orders) ExecutiveOrders(c *gin.Context) {
 	}
 	rows := []executiveOrder{}
 	const cashDue = "(payments.method='cod' AND payments.status='pending' AND payments.amount_paise>0)"
-	err = q.Select("orders.id, orders.created_at, orders.status, orders.assignment_pending, orders.delivery_executive_id IS NULL AS unassigned, COALESCE(orders.delivery_executive_id = ?,false) AS mine, CASE WHEN orders.delivery_executive_id = ? THEN orders.delivery_address ELSE '' END AS delivery_address, payments.amount_paise, payments.status AS payment_status, "+cashDue+
-		" AS cash_due, ("+cashDue+" AND orders.status='shipped' AND orders.delivery_executive_id = ? AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE resource=CONCAT('order:',orders.id) AND action IN ?)) AS can_mark_payment",
-		shoppingUser(c), shoppingUser(c), shoppingUser(c), []string{"cod_payment_received", "cod_payment_reopened"}).
+	err = q.Select("orders.id, orders.created_at, orders.status, orders.assignment_pending, orders.delivery_executive_id IS NULL AS unassigned, COALESCE(orders.delivery_executive_id = ?,false) AS mine, CASE WHEN orders.delivery_executive_id = ? THEN orders.delivery_address ELSE '' END AS delivery_address, "+
+		"CASE WHEN orders.delivery_executive_id = ? THEN EXISTS (SELECT 1 FROM guest_orders WHERE guest_orders.order_id = orders.id) ELSE FALSE END AS guest_order, "+
+		"CASE WHEN orders.delivery_executive_id = ? AND NOT orders.assignment_pending THEN orders.delivery_map_address ELSE '' END AS delivery_map_address, "+
+		"CASE WHEN orders.delivery_executive_id = ? AND NOT orders.assignment_pending THEN orders.delivery_latitude END AS delivery_latitude, CASE WHEN orders.delivery_executive_id = ? AND NOT orders.assignment_pending THEN orders.delivery_longitude END AS delivery_longitude, payments.amount_paise, payments.status AS payment_status, "+cashDue+
+		" AS cash_due, (orders.status='shipped' AND NOT orders.assignment_pending AND COALESCE(orders.delivery_executive_id = ?, FALSE) AND (payments.status='paid' OR (payments.method='cod' AND payments.status='pending'))) AS can_handover",
+		shoppingUser(c), shoppingUser(c), shoppingUser(c), shoppingUser(c), shoppingUser(c), shoppingUser(c), shoppingUser(c)).
 		Order(clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN orders.assignment_pending AND orders.delivery_executive_id = ? THEN 0 ELSE 1 END, orders.id DESC", Vars: []interface{}{shoppingUser(c)}}}).
 		Limit(10).Offset((page - 1) * 10).Scan(&rows).Error
 
@@ -211,11 +219,30 @@ func (h Orders) ExecutiveOrders(c *gin.Context) {
 		catalogError(c, err)
 		return
 	}
+	orderIndices := make(map[uint64]int)
+	var orderIDs []uint64
+	for i, order := range rows {
+		if order.CanHandover {
+			orderIDs = append(orderIDs, order.ID)
+			orderIndices[order.ID] = i
+		}
+	}
+	if len(orderIDs) > 0 {
+		var challenges []models.DeliveryHandover
+		if err := h.DB.WithContext(c.Request.Context()).Where("order_id IN ?", orderIDs).Find(&challenges).Error; err != nil {
+			catalogError(c, err)
+			return
+		}
+		for _, challenge := range challenges {
+			status := handoverCodeStatus(challenge, shoppingUser(c))
+			rows[orderIndices[challenge.OrderID]].DeliveryCode = &status
+		}
+	}
 	c.JSON(200, gin.H{"items": rows, "total": total, "page": page, "queue": "open"})
 }
 
 func (h Orders) ExecutiveCashPayment(c *gin.Context) {
-	h.updateCashPayment(c, "paid", false)
+	c.JSON(409, gin.H{"error": "Verify the customer’s delivery code to record cash and complete handover."})
 }
 
 func (h Orders) AdminCashPayment(c *gin.Context) {
@@ -226,16 +253,13 @@ func (h Orders) AdminCashPayment(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "Choose paid or pending."})
 		return
 	}
-	h.updateCashPayment(c, in.Status, true)
+	h.updateCashPayment(c, in.Status)
 }
 
-func (h Orders) updateCashPayment(c *gin.Context, next string, admin bool) {
+func (h Orders) updateCashPayment(c *gin.Context, next string) {
 	err := h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		var order models.Order
 		q := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND fulfillment = ?", c.Param("id"), "delivery")
-		if !admin {
-			q = q.Where("delivery_executive_id = ?", shoppingUser(c))
-		}
 		if err := q.First(&order).Error; err != nil {
 			return err
 		}
@@ -253,14 +277,8 @@ func (h Orders) updateCashPayment(c *gin.Context, next string, admin bool) {
 			return nil
 		}
 		resource := fmt.Sprintf("order:%d", order.ID)
-		if !admin {
-			var recorded int64
-			if err := tx.Model(&models.AuditLog{}).Where("resource = ? AND action IN ?", resource, []string{"cod_payment_received", "cod_payment_reopened"}).Count(&recorded).Error; err != nil {
-				return err
-			}
-			if recorded != 0 || order.Status != "shipped" {
-				return errPaymentState
-			}
+		if order.Status != "delivered" {
+			return errPaymentState
 		}
 		if err := tx.Model(&payment).Update("status", next).Error; err != nil {
 			return err

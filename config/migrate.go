@@ -11,6 +11,7 @@ func Migrate(db *gorm.DB) error {
 	if err := db.Set("gorm:table_options", "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin").AutoMigrate(
 		&models.User{},
 		&models.LoginSession{},
+		&models.SecurityThrottle{},
 		&models.Category{},
 		&models.Product{},
 		&models.ProductImage{},
@@ -21,6 +22,10 @@ func Migrate(db *gorm.DB) error {
 		&models.WishlistItem{},
 		&models.Coupon{},
 		&models.Order{},
+		&models.GuestOrder{},
+		&models.DeliveryHandover{},
+		&models.DeliveryReceiptSMS{},
+		&models.OrderEventSMS{},
 		&models.OrderItem{},
 		&models.Payment{},
 		&models.ReturnRequest{},
@@ -33,6 +38,8 @@ func Migrate(db *gorm.DB) error {
 		&models.PaymentReferenceClaim{},
 		&models.UPITransaction{},
 		&models.CustomerNotification{},
+		&models.WebPushKeyPair{},
+		&models.WebPushSubscription{},
 		&models.PasswordReset{},
 	); err != nil {
 		return err
@@ -40,6 +47,17 @@ func Migrate(db *gorm.DB) error {
 
 	// AutoMigrate leaves existing NOT NULL columns unchanged when the model permits NULL.
 	migrator := db.Migrator()
+	legacyExpiry, err := migrator.ColumnTypes(&models.DeliveryHandover{})
+	if err != nil {
+		return err
+	}
+	for _, column := range legacyExpiry {
+		if nullable, known := column.Nullable(); column.Name() == "expires_at" && known && !nullable {
+			if err := migrator.AlterColumn(&models.DeliveryHandover{}, "ExpiresAt"); err != nil {
+				return err
+			}
+		}
+	}
 	if migrator.HasConstraint(&models.Coupon{}, "chk_coupons_discount_percent") {
 		if err := migrator.DropConstraint(&models.Coupon{}, "chk_coupons_discount_percent"); err != nil {
 			return err
