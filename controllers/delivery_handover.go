@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SamyakNaranje/E-Commerce-Application/models"
+	"github.com/SamyakNaranje/E-Commerce-Application/services"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -53,6 +54,8 @@ func lockDeliveryHandover(tx *gorm.DB, id string, executive uint64) (models.Orde
 
 func deliveryHandoverError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, services.ErrSecurityRateLimit):
+		c.JSON(429, gin.H{"error": "Please wait before resending the delivery OTP."})
 	case errors.Is(err, errOrderState):
 		c.JSON(409, gin.H{"error": "Only dispatched delivery orders can be handed over."})
 	case errors.Is(err, errPaymentState):
@@ -82,6 +85,25 @@ func handoverCodeStatus(challenge models.DeliveryHandover, executive uint64) del
 	return status
 }
 
+// Requeue the same handover code without resetting verification attempts.
+func resendDeliveryCode(tx *gorm.DB, order models.Order, challenge models.DeliveryHandover) error {
+	if challenge.VerifiedUntil != nil && time.Now().Before(*challenge.VerifiedUntil) {
+		return errOrderState
+	}
+	var job models.OrderEventSMS
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "order_id=? AND kind=?", order.ID, models.NotificationDeliveryOTP).Error; err != nil {
+		return err
+	}
+	if time.Since(job.CreatedAt) < time.Minute {
+		return services.ErrSecurityRateLimit
+	}
+	if err := services.ConsumeSecurityThrottle(tx, "delivery-otp-resend", job.Phone, 5, 15*time.Minute); err != nil {
+		return err
+	}
+	next := models.NewOrderEventSMS(job.OrderID, job.Kind, job.Phone, job.Name)
+	return tx.Model(&job).Updates(map[string]any{"message_id": next.MessageID, "attempts": 0, "created_at": time.Now().UTC(), "next_at": next.NextAt}).Error
+}
+
 func (h Orders) RequestDeliveryCode(c *gin.Context) {
 	executive := shoppingUser(c)
 	var challenge models.DeliveryHandover
@@ -95,6 +117,9 @@ func (h Orders) RequestDeliveryCode(c *gin.Context) {
 			return err
 		}
 		if challenge.RequestedAt != nil {
+			if c.Query("resend") == "1" {
+				return resendDeliveryCode(tx, order, challenge)
+			}
 			return nil
 		}
 		previous := challenge

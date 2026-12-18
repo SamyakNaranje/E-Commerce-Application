@@ -81,7 +81,7 @@ func (worker OrderEventSMS) ProcessPending(ctx context.Context) error {
 		}
 		nextAt := nextOrderSMSAttempt(claimedAt, job.Attempts, worker.Send != nil)
 		attempt := job.Attempts + 1
-		row := db.Model(&models.OrderEventSMS{}).Where("order_id = ? AND kind = ?", job.OrderID, job.Kind)
+		row := db.Model(&models.OrderEventSMS{}).Where("order_id = ? AND kind = ? AND message_id = ?", job.OrderID, job.Kind, job.MessageID)
 		claim := row.Session(&gorm.Session{}).
 			Where("attempts = ? AND next_at <= ?", job.Attempts, claimedAt).
 			Updates(map[string]any{"attempts": attempt, "next_at": nextAt})

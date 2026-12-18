@@ -56,12 +56,12 @@ func (h GuestOrders) RequestCheckoutOTP(c *gin.Context) {
 		c.JSON(503, gin.H{"error": "Order confirmation SMS is temporarily unavailable. Please try again later."})
 		return
 	}
-	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	n, err := rand.Int(rand.Reader, big.NewInt(10_000))
 	if err != nil {
 		catalogError(c, err)
 		return
 	}
-	in.Code = fmt.Sprintf("%06d", n.Int64())
+	in.Code = fmt.Sprintf("%04d", n.Int64())
 	now := time.Now().UTC()
 	expires := now.Add(guestOTPDuration)
 	var verifiedUntil *time.Time
@@ -126,7 +126,7 @@ func (h GuestOrders) VerifyCheckoutOTP(c *gin.Context) {
 		return
 	}
 	if !guestOTPPattern.MatchString(in.Code) {
-		c.JSON(400, gin.H{"error": "Enter the 6-digit OTP from your SMS."})
+		c.JSON(400, gin.H{"error": "Enter the 4-digit OTP from your SMS."})
 		return
 	}
 	if len(os.Getenv("JWT_SECRET")) < 32 {

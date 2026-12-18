@@ -22,6 +22,7 @@
 #guest-otp-verify:disabled, #guest-otp-resend:disabled, #guest-otp-edit-number:disabled { opacity: .55; cursor: default; }
 #guest-otp-status { color: var(--muted); min-height: 1.5em; }
 #guest-otp-status[data-error="true"] { color: #a01d37; }
+#guest-otp-resend.otp-retry { font-weight:700; border:1px solid currentColor; border-radius:8px; padding:.5rem .85rem; text-decoration:none; }
 #guest-otp-resend { display: block; margin: .65rem auto 0; }
 #guest-mobile-verified { color: #326344; font-weight: 600; }
 :root {
@@ -782,8 +783,8 @@ footer p { color: var(--muted); margin: 0; }
       <button type="button" class="text-button" id="guest-otp-cancel-edit">Cancel</button>
     </form>
     <form id="guest-otp-form">
-      <label for="guest-otp-code">6-digit OTP</label>
-      <input id="guest-otp-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000">
+      <label for="guest-otp-code">4-digit OTP</label>
+      <input id="guest-otp-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4}" maxlength="4" required placeholder="0000">
       <p id="guest-otp-status" role="status" aria-live="polite"></p>
       <button type="submit" class="button full" id="guest-otp-verify">Verify OTP</button>
       <button type="button" class="text-button" id="guest-otp-resend">Resend OTP</button>
@@ -795,5 +796,5 @@ footer p { color: var(--muted); margin: 0; }
 <script src="/assets/session.js?v=security-20261213" defer></script>
 <script src="/assets/order-push.js" defer></script>
 <script src="/assets/invoice-view.js" defer></script>
-<script src="/assets/storefront.js?v=upi-receipt" defer></script>
+<script src="/assets/storefront.js?v=four-digit-otp" defer></script>
 </body></html>

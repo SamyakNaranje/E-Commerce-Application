@@ -552,7 +552,10 @@ function executiveHandover(card, order, route, refresh) {
   retryMessage.hidden=true;
   const code=el('input','',el('label','Customer delivery OTP',otpForm));
   Object.assign(code,{type:'text',inputMode:'numeric',pattern:'[0-9]{4}',minLength:4,maxLength:4,autocomplete:'off',required:true});
-  code.addEventListener('input',()=>{code.value=code.value.replace(/[^0-9]/g,'').slice(0,4)});
+  code.addEventListener('input',()=>{
+    code.value=code.value.replace(/[^0-9]/g,'').slice(0,4);
+    if(code.value.length===4 && !verify.disabled)otpForm.requestSubmit();
+  });
   const verify=el('button','Verify OTP',otpForm);
   verify.type='submit';
 
@@ -565,6 +568,17 @@ function executiveHandover(card, order, route, refresh) {
   const dismiss=el('form','',errorPopup);
   dismiss.method='dialog';
   el('button','Try again',dismiss);
+  const resendDelivery=btn('Resend OTP',async()=>{
+    resendDelivery.disabled=true;
+    try {
+      challenge=await api(route+'/handover-code?resend=1','PUT');
+      updateStatus();
+      $('message').textContent='Delivery OTP queued for SMS.';
+    } finally {
+      resendDelivery.disabled=false;
+      errorPopup.close();
+    }
+  },errorPopup);
   errorPopup.addEventListener('close',()=>{if(!otpForm.hidden)code.focus()});
 
   function updateStatus() {
@@ -576,7 +590,7 @@ function executiveHandover(card, order, route, refresh) {
     request.hidden=Boolean(challenge.requested);
     otpForm.hidden=!challenge.requested || verified;
     paymentForm.hidden=!verified;
-    verify.disabled=verifying || seconds>0;
+    code.readOnly=verify.disabled=verifying || seconds>0;
     retryMessage.hidden=seconds===0;
     if(seconds>0) {
       const time=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
@@ -795,7 +809,16 @@ function initGuestTracking() {
   const requestForm=$('guest-tracking-request'), verifyForm=$('guest-tracking-verify');
   const orderNumber=$('guest-order-number'), phone=$('guest-tracking-phone'), otp=$('guest-tracking-code');
   const trackingContext=$('guest-tracking-context');
-  const trackingError=$('guest-tracking-error');
+  const resend=$('tracking-resend');
+  let resendAt=0, resendTimer;
+  function updateResend(){
+    clearTimeout(resendTimer);
+    if(verifyForm.hidden || resend.hidden)return;
+    const remaining=Math.max(0,Math.ceil((resendAt-Date.now())/1000));
+    resend.disabled=remaining>0 || otp.readOnly;
+    resend.textContent=remaining?'Resend OTP in '+remaining+'s':'Resend OTP';
+    if(remaining)resendTimer=setTimeout(updateResend,1000);
+  }
   const message=$('guest-tracking-status'), result=$('guest-tracking-order'), startOver=$('guest-tracking-start-over');
   let credentials, timer, rendered, trackedOrder, refreshVersion=0;
   $('auth').hidden=false;
@@ -809,6 +832,8 @@ function initGuestTracking() {
   function reset() {
     refreshVersion++;
     clearTimeout(timer);
+    clearTimeout(resendTimer);
+    resend.hidden=true;
     credentials=rendered=trackedOrder=undefined;
     requestForm.hidden=false;
     verifyForm.hidden=startOver.hidden=result.hidden=true;
@@ -886,7 +911,7 @@ function initGuestTracking() {
       if(version!==refreshVersion)return;
       render(data);
       trackedOrder=id;
-      requestForm.hidden=verifyForm.hidden=true;
+      requestForm.hidden=verifyForm.hidden=resend.hidden=true;
       result.hidden=startOver.hidden=false;
       message.textContent='';
       if(initial)result.querySelector('h3').focus();
@@ -910,32 +935,44 @@ function initGuestTracking() {
     orderNumber.focus();
   }
   startOver.onclick=editTrackingDetails;
-  trackingError.addEventListener('close',editTrackingDetails);
+  resend.onclick=()=>{
+    if(!resend.disabled && credentials)requestForm.requestSubmit();
+  };
+  otp.addEventListener('input',()=>{
+    if(otp.value.length===4 && !otp.readOnly && credentials)verifyForm.requestSubmit();
+  });
   requestForm.onsubmit=async event=>{
     event.preventDefault();
     const submit=requestForm.querySelector('button[type=submit]');
-    submit.disabled=true;
+    if(submit.disabled || otp.readOnly)return;
+    submit.disabled=otp.readOnly=resend.disabled=startOver.disabled=true;
     message.textContent='';
     const requested={order_id:Number(orderNumber.value),phone:phone.value};
     try {
       const data=await api('/guest/track/request','POST',requested);
       credentials=requested;
+      resendAt=Date.now()+300000;
+      otp.value='';
+      resend.hidden=false;
       trackingContext.textContent='Order #'+requested.order_id+' · Mobile ending in '+requested.phone.slice(-4);
       message.textContent=data.message;
       requestForm.hidden=true;
       verifyForm.hidden=startOver.hidden=false;
+      otp.readOnly=false;
       otp.focus();
     } catch(error) {
       message.textContent=error.message;
     } finally {
-      submit.disabled=false;
+      submit.disabled=otp.readOnly=startOver.disabled=false;
+      updateResend();
     }
   };
   verifyForm.onsubmit=async event=>{
     event.preventDefault();
     const submit=verifyForm.querySelector('button[type=submit]');
+    if(!credentials || otp.readOnly || submit.disabled || otp.value.length!==4)return;
     const requested=credentials;
-    submit.disabled=startOver.disabled=true;
+    submit.disabled=startOver.disabled=otp.readOnly=resend.disabled=true;
     message.textContent='';
     try {
       await api('/guest/track/verify','POST',{...requested,code:otp.value});
@@ -944,12 +981,16 @@ function initGuestTracking() {
       await refresh(requested.order_id,true);
     } catch(error) {
       if(error.status===401) {
-        trackingError.showModal();
+        otp.value='';
+        otp.readOnly=false;
+        message.textContent='Wrong or expired OTP. Try again or use Resend OTP.';
+        otp.focus();
       } else {
         message.textContent=error.message;
       }
     } finally {
-      submit.disabled=startOver.disabled=false;
+      submit.disabled=startOver.disabled=otp.readOnly=false;
+      updateResend();
     }
   };
   if(orderNumber.value)void refresh(orderNumber.value,true);

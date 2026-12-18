@@ -29,7 +29,7 @@ const guestOTPMaxAttempts = 5
 const guestAccessDuration = 30 * time.Minute
 
 var guestKeyPattern = regexp.MustCompile("^[a-f0-9]{32}$")
-var guestOTPPattern = regexp.MustCompile("^[0-9]{6}$")
+var guestOTPPattern = regexp.MustCompile("^[0-9]{4}$")
 
 type GuestOrders struct {
 	DB              *gorm.DB
@@ -206,12 +206,12 @@ func (h GuestOrders) RequestOTP(c *gin.Context) {
 		c.JSON(503, gin.H{"error": "Tracking SMS is temporarily unavailable. Contact Beauty Hub with your order number."})
 		return
 	}
-	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	n, err := rand.Int(rand.Reader, big.NewInt(10_000))
 	if err != nil {
 		catalogError(c, err)
 		return
 	}
-	code := fmt.Sprintf("%06d", n.Int64())
+	code := fmt.Sprintf("%04d", n.Int64())
 	nonceBytes := make([]byte, 16)
 	rand.Read(nonceBytes)
 	nonce := hex.EncodeToString(nonceBytes)
@@ -285,7 +285,7 @@ func (h GuestOrders) VerifyOTP(c *gin.Context) {
 		return
 	}
 	if !guestOTPPattern.MatchString(in.Code) {
-		c.JSON(400, gin.H{"error": "Enter the 6-digit Order Tracking Code from your SMS."})
+		c.JSON(400, gin.H{"error": "Enter the 4-digit Order Tracking Code from your SMS."})
 		return
 	}
 	if len(os.Getenv("JWT_SECRET")) < 32 {

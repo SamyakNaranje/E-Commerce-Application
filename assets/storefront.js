@@ -1255,6 +1255,7 @@ function guestOTPMessage(message,error=false) {
 function updateGuestOTPControls() {
   const state=guestVerification;
   const seconds=Math.max(0,Math.ceil(((state?.retryAt||0)-Date.now())/1000));
+  guestOTPCode.readOnly=!!(state?.sending || state?.verifying || !state?.sent);
   guestOTPResend.disabled=!!(state?.sending || state?.verifying || seconds);
   guestOTPResend.textContent=seconds?'Resend OTP in '+seconds+'s':'Resend OTP';
   guestOTPVerify.disabled=!!(state?.sending || state?.verifying || !state?.sent);
@@ -1289,8 +1290,9 @@ function finishGuestVerification(state) {
 
 async function requestGuestOTP() {
   const state=guestVerification;
-  if(!state || state.sending || Date.now()<state.retryAt)return;
+  if(!state || state.verifying || state.sending || Date.now()<state.retryAt)return;
   state.sending=true;
+  guestOTPResend.classList.remove('otp-retry');
   state.sent=false;
   state.retryAt=Date.now()+60000;
   guestOTPCode.value='';
@@ -1302,7 +1304,8 @@ async function requestGuestOTP() {
     if(result?.verified_until) { finishGuestVerification(state); return; }
     if(!result?.expires_at) throw Error('Order verification is temporarily unavailable. Please try again or contact Beauty Hub.');
     state.sent=true;
-    guestOTPMessage('OTP sent. Enter the 6-digit code within 5 minutes.');
+    guestOTPCode.readOnly=false;
+    guestOTPMessage('OTP sent. Enter the 4-digit code within 5 minutes.');
     if(guestOTPDialog.open)guestOTPCode.focus();
   } catch(error) {
     if(guestVerification===state)guestOTPMessage(error.message,true);
@@ -1328,7 +1331,8 @@ function openGuestOTP() {
 }
 
 guestOTPCode.addEventListener('input',()=>{
-  guestOTPCode.value=guestOTPCode.value.replace(/[^0-9]/g,'').slice(0,6);
+  guestOTPCode.value=guestOTPCode.value.replace(/[^0-9]/g,'').slice(0,4);
+  if(guestOTPCode.value.length===4 && !guestOTPVerify.disabled)guestOTPForm.requestSubmit();
 });
 guestOTPEdit.onclick=()=>showGuestNumberEditor(true);
 $('guest-otp-cancel-edit').onclick=()=>{
@@ -1366,7 +1370,7 @@ guestOTPDialog.addEventListener('close',()=>{
 $('guest-otp-form').onsubmit=async event=>{
   event.preventDefault();
   const state=guestVerification;
-  if(!state || !state.sent || state.sending || state.verifying)return;
+  if(!state || !state.sent || state.sending || state.verifying || guestOTPCode.value.length!==4)return;
   state.verifying=true;
   guestOTPMessage('Verifying OTP…');
   updateGuestOTPControls();
@@ -1375,7 +1379,13 @@ $('guest-otp-form').onsubmit=async event=>{
     if(!result?.verified_until)throw Error('Unable to verify your mobile number. Please try again.');
     if(guestVerification===state)finishGuestVerification(state);
   } catch(error) {
-    if(guestVerification===state)guestOTPMessage(error.message,true);
+    if(guestVerification===state){
+      guestOTPMessage(error.message,true);
+      guestOTPCode.value='';
+      guestOTPCode.readOnly=false;
+      guestOTPCode.focus();
+      guestOTPResend.classList.add('otp-retry');
+    }
   } finally {
     state.verifying=false;
     if(guestVerification===state)updateGuestOTPControls();

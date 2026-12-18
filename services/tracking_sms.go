@@ -79,7 +79,7 @@ func SendTrackingOTP(ctx context.Context, phone, code string, order models.Order
 	if len(itemNames) > 0 {
 		message += "\nItems: " + strings.Join(itemNames, ", ")
 	}
-	return sendOrderOTP(ctx, phone, code, 6, models.OrderGreeting(order.ContactName, message), "", expiresAt)
+	return sendOrderOTP(ctx, phone, code, 4, models.OrderGreeting(order.ContactName, message), "", expiresAt)
 }
 
 func sendOrderOTP(ctx context.Context, phone, code string, length int, message, messageID string, sendBy time.Time) error {
@@ -91,7 +91,7 @@ func sendOrderOTP(ctx context.Context, phone, code string, length int, message, 
 
 func SendGuestCheckoutOTP(ctx context.Context, phone, code string, expiresAt time.Time) error {
 	message := fmt.Sprintf("Your Beauty Hub order confirmation OTP is %s. Enter it to confirm your mobile number before placing your order. Valid for 5 minutes. Do not share this code.", code)
-	return sendOrderOTP(ctx, phone, code, 6, message, "", expiresAt)
+	return sendOrderOTP(ctx, phone, code, 4, message, "", expiresAt)
 }
 
 func sendOrderSMS(ctx context.Context, phone, message, messageID string, sendBy time.Time) error {

@@ -113,7 +113,7 @@ func TestGuestCheckoutTrackingAndHandover(t *testing.T) {
 		request := fmt.Sprintf(`{"phone":%q,"idempotency_key":%q}`, mobile, key)
 		call("POST", checkoutURL+"/otp/request", request, "", 202)
 		message := <-checkoutCodes
-		if message.phone != mobile || len(message.code) != 6 {
+		if message.phone != mobile || len(message.code) != 4 {
 			t.Fatal("checkout OTP must be sent to the supplied mobile")
 		}
 		return message.code
@@ -140,9 +140,9 @@ func TestGuestCheckoutTrackingAndHandover(t *testing.T) {
 	call("POST", checkoutURL, pinned, "", 401)
 	call("POST", checkoutURL, strings.Replace(pinned, `"method":"cod"`, `"method":"upi"`, 1), "", 401)
 	verifyCheckoutOTP(firstKey, wrongPhone, code, 401)
-	wrongCheckoutCode := "000000"
+	wrongCheckoutCode := "0000"
 	if code == wrongCheckoutCode {
-		wrongCheckoutCode = "111111"
+		wrongCheckoutCode = "1111"
 	}
 	verifyCheckoutOTP(firstKey, phone, wrongCheckoutCode, 401)
 	call("POST", checkoutURL, pinned, "", 401)
@@ -239,7 +239,7 @@ func TestGuestCheckoutTrackingAndHandover(t *testing.T) {
 	var message sms
 	select {
 	case message = <-sent:
-		if message.phone != phone || len(message.code) != 6 {
+		if message.phone != phone || len(message.code) != 4 {
 			t.Fatal("wrong mobile number or SMS OTP format")
 		}
 		if message.order.ID != order.ID || message.order.ContactName != "Guest shopper" ||
@@ -255,9 +255,9 @@ func TestGuestCheckoutTrackingAndHandover(t *testing.T) {
 		t.Fatal("tracking OTP must be stored as a digest")
 	}
 	call("POST", "/api/guest/track/verify", verifyBody(wrongPhone, message.code), "", 401)
-	wrongCode := "000000"
+	wrongCode := "0000"
 	if message.code == wrongCode {
-		wrongCode = "111111"
+		wrongCode = "1111"
 	}
 	call("POST", "/api/guest/track/verify", verifyBody(phone, wrongCode), "", 401)
 	w = call("POST", "/api/guest/track/verify", verifyBody(phone, message.code), "", 204)

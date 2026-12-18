@@ -30,7 +30,7 @@ func TestAndroidTrackingSMS(t *testing.T) {
 	t.Cleanup(func() { androidSMSClient = previous })
 	calls := 0
 	status := http.StatusAccepted
-	const trackingMessage = "Hey Demo, your Beauty Hub Order Tracking Code for order #48 is 012345. Enter it on Track Order.\nYou have selected Cash on Delivery.\nItems: Lavender Wax, Aloe Gel"
+	const trackingMessage = "Hey Demo, your Beauty Hub Order Tracking Code for order #48 is 0123. Enter it on Track Order.\nYou have selected Cash on Delivery.\nItems: Lavender Wax, Aloe Gel"
 	expectedMessage := trackingMessage
 	expectedID := ""
 	androidSMSClient = &http.Client{Transport: smsTransport(func(r *http.Request) (*http.Response, error) {
@@ -68,7 +68,7 @@ func TestAndroidTrackingSMS(t *testing.T) {
 	}}
 	payment := models.Payment{Method: "cod", AmountPaise: 204500}
 	send := func(phone string, until time.Time) error {
-		return SendTrackingOTP(context.Background(), phone, "012345", order, payment, until)
+		return SendTrackingOTP(context.Background(), phone, "0123", order, payment, until)
 	}
 	if err := send("9876543210", expiry); err != nil {
 		t.Fatal(err)
