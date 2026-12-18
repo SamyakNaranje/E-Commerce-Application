@@ -94,7 +94,7 @@ func newInvoice(order models.Order, payment models.Payment) invoiceDocument {
 		doc.Totals[len(doc.Totals)-1] = invoiceField{"Order total", decimalINR(order.TotalPaise)}
 	}
 	mrpAvailable := len(order.Items) > 0
-	var mrpTotal int64
+	var mrpTotal, knownSubtotal int64
 	for _, item := range order.Items {
 		line := invoiceLine{Name: item.ProductName, Quantity: item.Quantity, UnitPrice: decimalINR(item.UnitPricePaise), Total: decimalINR(item.Quantity * item.UnitPricePaise)}
 		if item.MRPPaise == nil || *item.MRPPaise <= 0 {
@@ -102,6 +102,7 @@ func newInvoice(order models.Order, payment models.Payment) invoiceDocument {
 		} else {
 			line.MRP = decimalINR(*item.MRPPaise)
 			mrpTotal += *item.MRPPaise * item.Quantity
+			knownSubtotal += item.UnitPricePaise * item.Quantity
 		}
 		doc.Items = append(doc.Items, line)
 	}
@@ -109,8 +110,12 @@ func newInvoice(order models.Order, payment models.Payment) invoiceDocument {
 	doc.SavingsLabel = "Coupon savings"
 	if mrpAvailable {
 		doc.MRPTotal = decimalINR(mrpTotal)
-		if mrpTotal > order.SubtotalPaise {
-			savings += mrpTotal - order.SubtotalPaise
+	}
+	// Compare only lines with a recorded MRP. Missing prices must not erase known savings.
+	if mrpTotal > knownSubtotal {
+		savings += mrpTotal - knownSubtotal
+		doc.SavingsLabel = "Price savings"
+		if order.DiscountPaise > 0 {
 			doc.SavingsLabel = "Price and coupon savings"
 		}
 	}

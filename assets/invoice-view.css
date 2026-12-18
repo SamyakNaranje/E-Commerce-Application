@@ -16,11 +16,13 @@
 .beauty-invoice table th{color:var(--invoice-column-text,white)}
 .beauty-invoice th,.beauty-invoice td{padding:.45rem;text-align:left}
 .beauty-invoice td:not(:first-child){white-space:nowrap}
-.beauty-invoice .beauty-invoice-heading{margin:1rem 0 .6rem;padding:0;background:none;color:#762941;font:bold 1.45rem/1.25 system-ui,sans-serif}
+.beauty-invoice .beauty-invoice-heading{margin:1rem 0 .6rem;padding:0;background:none;color:#762941;font:bold 1.65rem/1.25 system-ui,sans-serif}
 .beauty-invoice table :is(td,th){border:1px solid #e5dce0}
 .beauty-invoice table :is(td,th):nth-child(n+3){text-align:right}
 .beauty-invoice table :is(td,th):nth-child(2){text-align:center}
 .beauty-invoice table td{background:white}
+.beauty-invoice .beauty-invoice-comparison{background:#fcecef}
+.beauty-invoice .beauty-invoice-summary dt{color:inherit}
 .beauty-invoice-note{font-size:.82rem;color:#6c5960}
 .beauty-invoice-summary{margin-top:.85rem;align-items:stretch}
 .beauty-invoice-summary dl{margin:0;display:grid;height:100%;grid-auto-rows:1fr}

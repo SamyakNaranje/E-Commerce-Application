@@ -41,7 +41,7 @@ function renderBeautyInvoice(doc, paper) {
     const row=add('tr','',body);
     for(const value of [item.Name,item.Quantity,money(item.MRP),money(item.UnitPrice),money(item.Total)])add('td',String(value),row);
   }
-  if(!doc.MRPTotal)add('p','MRP was not recorded for every item. Only verified coupon savings are shown.',content,'beauty-invoice-note');
+  if(!doc.MRPTotal)add('p','Savings include coupon discounts and price reductions on items with a recorded MRP.',content,'beauty-invoice-note');
   const summary=add('div','',content,'beauty-invoice-summary');
   const comparison=add('section','',summary,'beauty-invoice-comparison');
   const comparisons=add('dl','',comparison);
@@ -54,7 +54,7 @@ function renderBeautyInvoice(doc, paper) {
   line(comparisons,'Beauty Hub subtotal',money(doc.StoreSubtotal));
   line(comparisons,doc.SavingsLabel,money(doc.Savings));
   const totals=add('dl','',summary,'beauty-invoice-totals');
-  for(const total of doc.Totals)line(totals,total.Label,(total.Label==='Discount'&&Number(total.Value)>0?'−':'')+money(total.Value));
+  for(const total of doc.Totals)line(totals,({Discount:'Coupon discount','Delivery charge':'Delivery'})[total.Label]||total.Label,(total.Label==='Discount'&&Number(total.Value)>0?'−':'')+money(total.Value));
   if(Number(doc.Savings)>0) {
     const savings=add('section','',content,'beauty-invoice-savings');
     const amount=add('strong','',savings);
