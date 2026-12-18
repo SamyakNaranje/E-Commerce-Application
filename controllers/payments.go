@@ -44,6 +44,13 @@ func (h Payments) Details(c *gin.Context) {
 		paymentError(c, err)
 		return
 	}
+	if p.Status == "paid" {
+		// A settlement may have committed between the order and payment reads.
+		if err := h.DB.WithContext(c.Request.Context()).First(&order, order.ID).Error; err != nil {
+			paymentError(c, err)
+			return
+		}
+	}
 	out := gin.H{"payment": p, "order_status": order.Status}
 	if p.Status == "paid" {
 		if invoice, err := invoiceForOrder(h.DB.WithContext(c.Request.Context()), order); err == nil {
@@ -52,17 +59,21 @@ func (h Payments) Details(c *gin.Context) {
 	}
 	if p.Gateway == services.RazorpayGateway {
 		out["razorpay_order_started"] = p.RazorpayOrderID != nil
-		if p.Status == "pending" && order.Status == "pending" && p.AmountPaise > 0 {
+		if p.Status == "pending" && upiOrderPayable(order.Status) && p.AmountPaise > 0 {
 			payBy := p.UpdatedAt.Add(upiHoldDuration)
 			out["pay_by"] = payBy
-			if !time.Now().Before(payBy) { out["payment_message"] = errUPIWindowExpired.Error() } else if services.RazorpayConfigured() {
+			if !time.Now().Before(payBy) {
+				out["payment_message"] = errUPIWindowExpired.Error()
+			} else if services.RazorpayConfigured() {
 				out["razorpay_available"] = true
-			} else { out["payment_message"] = errRazorpayUnavailable.Error() }
+			} else {
+				out["payment_message"] = errRazorpayUnavailable.Error()
+			}
 		}
 		c.JSON(200, out)
 		return
 	}
-	if p.Method == "upi" && p.Status == "pending" && order.Status == "pending" && p.AmountPaise > 0 {
+	if p.Method == "upi" && p.Status == "pending" && upiOrderPayable(order.Status) && p.AmountPaise > 0 {
 		payBy := p.UpdatedAt.Add(upiHoldDuration)
 		out["pay_by"] = payBy
 		if !time.Now().Before(payBy) {
@@ -99,7 +110,7 @@ func (h Payments) Reference(c *gin.Context) {
 		if e := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", o.ID).First(&p).Error; e != nil {
 			return e
 		}
-		if o.Status != "pending" || p.Method != "upi" || p.Status != "pending" || p.Gateway == services.RazorpayGateway {
+		if !upiOrderPayable(o.Status) || p.Method != "upi" || p.Status != "pending" || p.Gateway == services.RazorpayGateway {
 			return errPaymentState
 		}
 		if !time.Now().Before(p.UpdatedAt.Add(upiHoldDuration)) {
@@ -148,7 +159,7 @@ func (h Payments) Verify(c *gin.Context) {
 		if e := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", o.ID).First(&p).Error; e != nil {
 			return e
 		}
-		if p.Method != "upi" || p.Gateway == services.RazorpayGateway || o.Status != "pending" || (p.Status != "submitted" && p.Status != "pending") {
+		if p.Method != "upi" || p.Gateway == services.RazorpayGateway || !upiOrderPayable(o.Status) || (p.Status != "submitted" && p.Status != "pending") {
 			return errPaymentState
 		}
 		if in.Decision == "approve" {
@@ -195,7 +206,7 @@ func (h Payments) Verify(c *gin.Context) {
 }
 func (h Payments) List(c *gin.Context) {
 	rows := []models.Payment{}
-	q := h.DB.WithContext(c.Request.Context()).Preload("UPITransaction").Order("id DESC").Limit(200)
+	q := h.DB.WithContext(c.Request.Context()).Preload("UPITransaction").Preload("Order", func(db *gorm.DB) *gorm.DB { return db.Select("id", "status", "placed_at") }).Order("id DESC").Limit(200)
 	if s := c.Query("status"); s == "open" {
 		q = q.Where("status IN ?", []string{"pending", "submitted"})
 	} else if s != "" {
@@ -205,5 +216,13 @@ func (h Payments) List(c *gin.Context) {
 		paymentError(c, err)
 		return
 	}
-	c.JSON(200, rows)
+	type adminPayment struct {
+		models.Payment
+		OrderStatus string `json:"order_status"`
+	}
+	result := make([]adminPayment, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, adminPayment{Payment: row, OrderStatus: row.Order.Status})
+	}
+	c.JSON(200, result)
 }

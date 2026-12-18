@@ -37,7 +37,7 @@ func (h Orders) CSV(c *gin.Context) {
 	}
 
 	var orders []models.Order
-	err := db.Preload("User", func(q *gorm.DB) *gorm.DB { return q.Select("id", "name", "email", "phone") }).
+	err := db.Where(placedOrdersFilter, reservationStatuses).Preload("User", func(q *gorm.DB) *gorm.DB { return q.Select("id", "name", "email", "phone") }).
 		Preload("Items", func(q *gorm.DB) *gorm.DB { return q.Order("id ASC") }).
 		FindInBatches(&orders, 250, func(tx *gorm.DB, _ int) error {
 			ids := make([]uint64, len(orders))
@@ -69,7 +69,7 @@ func (h Orders) CSV(c *gin.Context) {
 					paid = decimalINR(payment.AmountPaise)
 				}
 				if err := writer.Write([]string{
-					strconv.FormatUint(order.ID, 10), order.CreatedAt.In(reportIST).Format(time.DateTime), strconv.FormatUint(order.UserID, 10),
+					strconv.FormatUint(order.ID, 10), order.PlacementTime().In(reportIST).Format(time.DateTime), strconv.FormatUint(order.UserID, 10),
 					csvLiteral(order.User.Name), csvLiteral(email), csvLiteral(order.User.Phone),
 					order.Fulfillment, csvLiteral(order.DeliveryAddress), order.Status, csvLiteral(strings.Join(items, " | ")),
 					strconv.FormatInt(units, 10), decimalINR(order.SubtotalPaise), decimalINR(order.DiscountPaise), csvLiteral(order.CouponCode),

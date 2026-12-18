@@ -125,6 +125,42 @@ func saveUPITransaction(tx *gorm.DB, paymentID uint64, reference, source string,
 	return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "payment_id"}}, DoUpdates: clause.Assignments(updates)}).Create(&record).Error
 }
 
+func upiOrderPayable(status string) bool {
+	return status == models.OrderAwaitingPayment || status == "pending"
+}
+
+// Promote the checkout and its payment in the same transaction. Previously placed manual orders keep their original workflow.
+func finalizePaidUPIOrder(tx *gorm.DB, order models.Order, sendPlacement bool) error {
+	if order.Status == models.OrderAwaitingPayment {
+		placedAt := time.Now().UTC()
+		if err := tx.Model(&order).Updates(map[string]any{"status": "pending", "placed_at": placedAt}).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&models.OrderEvent{OrderID: order.ID, FromStatus: models.OrderAwaitingPayment, ToStatus: "pending"}).Error; err != nil {
+			return err
+		}
+		order.Status = "pending"
+		order.PlacedAt = &placedAt
+		sendPlacement = true
+	}
+	if sendPlacement {
+		if order.PlacedAt == nil {
+			placedAt := time.Now().UTC()
+			if err := tx.Model(&order).Update("placed_at", placedAt).Error; err != nil {
+				return err
+			}
+		}
+		if phonePattern.MatchString(order.DeliveryPhone) {
+			sms := models.NewOrderEventSMS(order.ID, models.OrderSMSPlaced, order.DeliveryPhone, order.ContactName)
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&sms).Error; err != nil {
+				return err
+			}
+		}
+		return notifyCustomer(tx, order, fmt.Sprintf("Payment successful! Your Beauty Hub order #%d has been placed and is awaiting shop confirmation.", order.ID))
+	}
+	return notifyCustomer(tx, order, fmt.Sprintf("UPI payment verified for order #%d. Your order is awaiting shop confirmation.", order.ID))
+}
+
 func approveUPI(tx *gorm.DB, order models.Order, payment models.Payment, reference string, actor uint64, payer upiPayerDetails) error {
 	source := "provider"
 	if actor != 0 {
@@ -139,7 +175,7 @@ func approveUPI(tx *gorm.DB, order models.Order, payment models.Payment, referen
 	if err := tx.Model(&payment).Updates(map[string]any{"reference": reference, "status": "paid"}).Error; err != nil {
 		return err
 	}
-	return notifyCustomer(tx, order, fmt.Sprintf("UPI payment verified for order #%d. Your order is awaiting shop confirmation.", order.ID))
+	return finalizePaidUPIOrder(tx, order, false)
 }
 
 // UPIEvent accepts settled INR payments from a trusted, configured payment partner.
@@ -201,7 +237,7 @@ func (h Payments) UPIEvent(c *gin.Context) {
 		if payment.Status == "paid" && paymentReference(payment.Reference) == reference {
 			return saveUPITransaction(tx, payment.ID, reference, "provider", in.upiPayerDetails)
 		}
-		if order.Status != "pending" || (payment.Status != "pending" && payment.Status != "submitted") {
+		if !upiOrderPayable(order.Status) || (payment.Status != "pending" && payment.Status != "submitted") {
 			return errPaymentState
 		}
 		return approveUPI(tx, order, payment, reference, 0, in.upiPayerDetails)
@@ -241,7 +277,7 @@ func expireUPIOrders(ctx context.Context, db *gorm.DB) error {
 	var ids []uint64
 	if err := db.WithContext(ctx).Model(&models.Payment{}).
 		Joins("JOIN orders ON orders.id=payments.order_id").
-		Where("payments.method=? AND payments.status=? AND payments.updated_at <= ? AND orders.status=?", "upi", "pending", cutoff, "pending").
+		Where("payments.method=? AND payments.status=? AND payments.updated_at <= ? AND orders.status IN ?", "upi", "pending", cutoff, []string{"pending", models.OrderAwaitingPayment}).
 		Order("payments.updated_at ASC, payments.id ASC").Limit(100).Pluck("payments.order_id", &ids).Error; err != nil {
 		return err
 	}
@@ -259,7 +295,7 @@ func expireUPIOrders(ctx context.Context, db *gorm.DB) error {
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", id).First(&payment).Error; err != nil {
 				return err
 			}
-			if order.Status != "pending" || payment.Method != "upi" || payment.Status != "pending" || payment.UpdatedAt.After(cutoff) {
+			if (order.Status != "pending" && order.Status != models.OrderAwaitingPayment) || payment.Method != "upi" || payment.Status != "pending" || payment.UpdatedAt.After(cutoff) {
 				return nil
 			}
 			var items []models.OrderItem
@@ -274,13 +310,20 @@ func expireUPIOrders(ctx context.Context, db *gorm.DB) error {
 			if err := tx.Model(&payment).Update("status", "cancelled").Error; err != nil {
 				return err
 			}
-			if err := tx.Model(&order).Update("status", "cancelled").Error; err != nil {
+			next := "cancelled"
+			previous := order.Status
+			message := fmt.Sprintf("Order #%d was cancelled because the UPI payment window expired.", order.ID)
+			if order.Status == models.OrderAwaitingPayment {
+				next = models.OrderPaymentExpired
+				message = fmt.Sprintf("Checkout #%d expired before payment. No order was placed.", order.ID)
+			}
+			if err := tx.Model(&order).Update("status", next).Error; err != nil {
 				return err
 			}
-			if err := tx.Create(&models.OrderEvent{OrderID: id, FromStatus: "pending", ToStatus: "cancelled"}).Error; err != nil {
+			if err := tx.Create(&models.OrderEvent{OrderID: id, FromStatus: previous, ToStatus: next}).Error; err != nil {
 				return err
 			}
-			return notifyCustomer(tx, order, fmt.Sprintf("Order #%d was cancelled because the UPI payment window expired.", id))
+			return notifyCustomer(tx, order, message)
 		})
 		if firstError == nil && err != nil {
 			firstError = err

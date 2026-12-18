@@ -44,6 +44,8 @@ async function prepareProfilePhoto(file) {
 function orderStatusLabel(status, fulfillment) {
   if(fulfillment==='pickup' && status==='packed') return 'Ready for pickup';
   if(fulfillment==='pickup' && status==='delivered') return 'Collected';
+  if(status==='awaiting_payment') return 'Awaiting payment';
+  if(status==='payment_expired') return 'Payment expired';
   if(status==='shipped') return 'Dispatched';
   if(status==='packed') return 'Packed · Ready for dispatch';
   return status.replaceAll('_',' ');
@@ -51,8 +53,9 @@ function orderStatusLabel(status, fulfillment) {
 
 function orderSummary(order, parent) {
   const row = el('article', '', parent);
-  el('strong', 'Order #'+order.id+' · '+money(order.TotalPaise), row);
-  el('p', new Date(order.created_at).toLocaleDateString('en-IN')+' · '+orderStatusLabel(order.Status,order.Fulfillment)+' · '+(order.Fulfillment==='pickup'?'Shop pickup':'Home delivery'), row);
+  const reservation=['awaiting_payment','payment_expired'].includes(order.Status);
+  el('strong', (reservation?'Checkout #':'Order #')+order.id+' · '+money(order.TotalPaise), row);
+  el('p', new Date(order.placed_at || order.created_at).toLocaleDateString('en-IN')+' · '+orderStatusLabel(order.Status,order.Fulfillment)+' · '+(order.Fulfillment==='pickup'?'Shop pickup':'Home delivery'), row);
   if(order.payment_status) el('p','Payment · '+orderStatusLabel(order.payment_status),row);
   if (order.Items?.length) {
     const list=el('ul','',row);

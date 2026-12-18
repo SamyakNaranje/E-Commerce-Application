@@ -18,7 +18,7 @@ func(h Dashboard) Summary(c *gin.Context){
  out:=gin.H{}
  today:=shopToday()
  var todayOrders int64
- if err:=db.Model(&models.Order{}).Where("created_at >= ? AND created_at < ?",today.UTC(),today.AddDate(0,0,1).UTC()).Count(&todayOrders).Error;err!=nil {catalogError(c,err);return}
+ if err:=db.Model(&models.Order{}).Where(placedOrdersFilter,reservationStatuses).Where("COALESCE(placed_at,created_at) >= ? AND COALESCE(placed_at,created_at) < ?",today.UTC(),today.AddDate(0,0,1).UTC()).Count(&todayOrders).Error;err!=nil {catalogError(c,err);return}
  out["orders_today"]=todayOrders
  var nearExpiry,expired int64
  products:=db.Model(&models.Inventory{}).Joins("JOIN products ON products.id = inventories.product_id").Where("products.active = ? AND products.expiry_date <> ?",true,"")
@@ -32,7 +32,6 @@ func(h Dashboard) Summary(c *gin.Context){
  out["gross_margin_costed_orders_paise"]=margin
  for _,v:=range []struct{key string;model interface{};where string}{
  {"customers",&models.User{},"role = 'customer' AND guest = false"},
- {"orders",&models.Order{},"1=1"},
  {"orders_to_confirm",&models.Order{},confirmQueue},
  {"orders_to_pack",&models.Order{},packingQueue},
  {"pending_orders",&models.Order{},"status = 'pending'"},
@@ -44,6 +43,9 @@ func(h Dashboard) Summary(c *gin.Context){
  var n int64
  if e:=db.Model(v.model).Where(v.where).Count(&n).Error;e!=nil{catalogError(c,e);return};out[v.key]=n
  }
+ var placedOrders int64
+ if err:=db.Model(&models.Order{}).Where(placedOrdersFilter,reservationStatuses).Count(&placedOrders).Error;err!=nil{catalogError(c,err);return}
+ out["orders"]=placedOrders
  var gross,refund int64
  if e:=db.Model(&models.Payment{}).Where("status = ?","paid").Select("COALESCE(SUM(amount_paise),0)").Scan(&gross).Error;e!=nil{catalogError(c,e);return}
  if e:=db.Model(&models.Refund{}).Where("status = ?","completed").Select("COALESCE(SUM(amount_paise),0)").Scan(&refund).Error;e!=nil{catalogError(c,e);return}
@@ -84,7 +86,7 @@ func(h Dashboard) sales(c *gin.Context)([]salesRow,bool){
  start:=end.AddDate(0,0,-days)
  rows:=[]salesRow{}
  // Payment updated_at is the current paid-status timestamp, not a settlement ledger.
- err:=h.DB.WithContext(c.Request.Context()).Raw("SELECT DATE_FORMAT(CONVERT_TZ(updated_at, '+00:00', '+05:30'), '%Y-%m-%d') AS day, COUNT(*) AS orders, COALESCE(SUM(amount_paise),0) AS gross_paise FROM payments WHERE status = ? AND updated_at >= ? AND updated_at < ? GROUP BY 1 ORDER BY 1","paid",start.UTC(),end.UTC()).Scan(&rows).Error
+ err:=h.DB.WithContext(c.Request.Context()).Raw("SELECT DATE_FORMAT(CONVERT_TZ(payments.updated_at, '+00:00', '+05:30'), '%Y-%m-%d') AS day, COUNT(*) AS orders, COALESCE(SUM(payments.amount_paise),0) AS gross_paise FROM payments JOIN orders ON orders.id=payments.order_id WHERE payments.status = ? AND orders.status NOT IN (?, ?) AND payments.updated_at >= ? AND payments.updated_at < ? GROUP BY 1 ORDER BY 1","paid",models.OrderAwaitingPayment,models.OrderPaymentExpired,start.UTC(),end.UTC()).Scan(&rows).Error
  if err!=nil{catalogError(c,err);return nil,false}
  byDay:=map[string]salesRow{}
  for _,r:=range rows{byDay[r.Day]=r}

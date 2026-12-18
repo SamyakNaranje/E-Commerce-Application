@@ -153,7 +153,7 @@ for(const id of ['register-password','reset-password'])passwordChecklist($(id));
 function form(fields,submit,parent=panel){const f=el('form','',parent);for(const [name,type] of fields){const i=el('input','',f);i.name=name;i.type=type;i.placeholder=name;i.required=true;if(type==='number')i.step='any';if(type==='tel')Object.assign(i,{inputMode:'numeric',pattern:'[0-9]{10}',minLength:10,maxLength:10,autocomplete:'tel-national'})}el('button','Submit',f);f.onsubmit=e=>{e.preventDefault();run(()=>submit(Object.fromEntries(new FormData(f))))};return f}
 async function cart(){clear('Cart');const d=await api('/cart');for(const x of d.items){const a=el('article',x.product.name+' — '+money(x.subtotal_paise)+(x.available?'':' (Unavailable)'));btn('−',async()=>{await api('/cart/'+x.product.id,x.quantity===1?'DELETE':'PUT',x.quantity===1?undefined:{quantity:x.quantity-1});await cart()},a);el('span',' '+x.quantity+' ',a);btn('+',async()=>{await api('/cart/'+x.product.id+'/increment','POST',{quantity:1});await cart()},a);btn('Remove',async()=>{await api('/cart/'+x.product.id,'DELETE');await cart()},a)}el('h3','Available total: '+money(d.available_total_paise));btn('Checkout',checkout)}
 function checkout(){location.assign('/?checkout=1')}
-async function payment(id) {
+async function payment(id,back=orders) {
   clear('Payment','My Orders');
   const view=el('div','');
   const detail=await api('/orders/'+id+'/payment');
@@ -296,6 +296,7 @@ async function orderDetails(id,back=orders) {
   const view=el('div','');
   const [detail,shipment]=await Promise.all([api('/orders/'+id),api('/orders/'+id+'/shipment')]);
   if(!view.isConnected) return;
+  if(['awaiting_payment','payment_expired'].includes(detail.order.Status))return payment(id,back);
   btn('Back to orders',()=>orders(),view);
   const summary=orderSummary(detail.order,view);
   const codes=new Map();
@@ -325,7 +326,21 @@ async function orders(page=1) {
   const view=el('div','');
   const data=await api('/orders?page='+page);
   if(!view.isConnected)return;
-  if(!data.items.length)el('p','No orders yet.',view);
+  const reservations=data.payment_reservations || [];
+  if(reservations.length) {
+    el('h3','Payment checkouts',view);
+    for(const order of reservations) {
+      const row=orderSummary(order,view);
+      btn(order.Status==='payment_expired'?'View payment':'Complete payment',()=>payment(order.id),row);
+      if(order.can_cancel)btn('Cancel checkout',async()=>{
+        if(confirm('Cancel this checkout?')){
+          await api('/orders/'+order.id+'/cancel','POST');
+          await orders(page);
+        }
+      },row);
+    }
+  }
+  if(!data.items.length)el('p','No placed orders yet.',view);
   const codes=new Map();
   for(const order of data.items) {
     const row=orderSummary(order,view);
@@ -810,7 +825,8 @@ function initGuestTracking() {
     const {order,payment,shipment,history,notifications,delivery_otp:handover}=data;
     const top=el('div','',result);
     top.className='order-delivery-header';
-    const title=el('h3','Order #'+order.id,top);
+    const reservation=['awaiting_payment','payment_expired'].includes(order.Status);
+    const title=el('h3',(reservation?'Checkout #':'Order #')+order.id,top);
     title.tabIndex=-1;
     if(handover) {
       const code=el('div','',top);
@@ -822,7 +838,7 @@ function initGuestTracking() {
     }
     el('p',orderStatusLabel(order.Status,order.Fulfillment)+' · '+money(order.TotalPaise),result);
     el('p',(payment.Method==='upi'?'UPI':order.Fulfillment==='pickup'?'Pay at pickup':'Cash on delivery')+' · '+payment.Status,result);
-    if(payment.gateway==='razorpay' && ['pending','submitted'].includes(payment.Status)) {
+    if(payment.Method==='upi' && (reservation || (payment.gateway==='razorpay' && ['pending','submitted'].includes(payment.Status)))) {
       const path='/guest/orders/'+order.id+'/payment';
       void showUPIPaymentStatus(el('div','',result),()=>api(path),reference=>api(path+'/reference','POST',{reference}),razorpayPaymentActions(api,path));
     }

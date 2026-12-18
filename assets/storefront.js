@@ -665,7 +665,7 @@ function checkoutStep(stage) {
   $('checkout-delivery').hidden=stage!=='delivery';
   $('checkout-payment').hidden=stage!=='payment';
   $('checkout-error').textContent='';
-  $('place-order').textContent=stage==='delivery'?'Continue to payment':'Place order';
+  $('place-order').textContent=stage==='delivery'?'Continue to payment':checkout.elements.paymentMethod.value==='upi'?'Pay and place order':'Place order';
   if(stage==='delivery')$('place-order').disabled=false;
   $('guest-mobile-verified').hidden=stage!=='payment' || !guestCheckout || !guestVerification?.verified;
   step('checkout',stage==='delivery'?'Delivery details':'Payment');
@@ -858,6 +858,7 @@ function updateCheckoutTotals() {
   upi.disabled=!upiAvailable || total===0;
   $('upi-unavailable').hidden=upiAvailable || total===0;
   if(upi.disabled) checkout.elements.paymentMethod.value='cash';
+  if(checkoutStage==='payment')$('place-order').textContent=checkout.elements.paymentMethod.value==='upi'?'Pay and place order':'Place order';
   $('cash-label').textContent=total===0?'No payment due':selectedFulfillment()==='pickup'?'Cash at pickup':'Cash on delivery';
 }
 
@@ -1305,9 +1306,9 @@ async function showOrderPayment(order) {
       if(razorpayBagSuspended){razorpayBagSuspended=false;if(!bag.open)bag.showModal();}
     },
     onPaid:details=>{
-      const cancelled=details.order_status==='cancelled';
+      const cancelled=['cancelled','payment_expired'].includes(details.order_status);
       $('order-message').textContent=cancelled
-        ? 'Payment received for cancelled order #'+order.id+'. Please contact Beauty Hub for refund review.'
+        ? 'Payment received for expired checkout #'+order.id+'. Please contact Beauty Hub for refund review.'
         : 'Your Beauty Hub order #'+order.id+' has been successfully placed.\n'+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
       if(details.invoice){
         const preview=$('checkout-order-invoice');
@@ -1315,6 +1316,7 @@ async function showOrderPayment(order) {
         renderBeautyInvoice(details.invoice,preview);
       }
       $('guest-handover-sms-note').hidden=cancelled||!guestCheckout||order.Fulfillment!=='delivery';
+      if(!cancelled && guestCheckout)$('whatsapp-order').textContent='Track order with mobile number';
       step('confirmation',cancelled?'Payment received':'Order successful');
     },
   };
@@ -1350,6 +1352,9 @@ $('order-push-opt-in').addEventListener('change',async event=>{
   }
 });
 
+checkout.addEventListener('change',event=>{
+  if(event.target.name==='paymentMethod' && checkoutStage==='payment')$('place-order').textContent=checkout.elements.paymentMethod.value==='upi'?'Pay and place order':'Place order';
+});
 checkout.onsubmit=async event=>{
   event.preventDefault();
   const submit=$('place-order');
@@ -1397,7 +1402,7 @@ checkout.onsubmit=async event=>{
     step('confirmation',awaitsPayment?'Complete payment':'Order placed');
     $('order-push-option').hidden=true;
     if(!guestCheckout)void updateOrderPushOption();
-    $('order-message').textContent=(awaitsPayment?'Order #'+order.id+' · Awaiting payment':'Hey '+contact.recipient.trim().split(/\s+/)[0]+', your Beauty Hub order #'+order.id+' has been placed.')+'\n'+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
+    $('order-message').textContent=(awaitsPayment?'Checkout #'+order.id+' · Awaiting verified payment':'Hey '+contact.recipient.trim().split(/\s+/)[0]+', your Beauty Hub order #'+order.id+' has been placed.')+'\n'+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
     const invoicePreview=$('checkout-order-invoice');
     invoicePreview.replaceChildren();
     invoicePreview.hidden=awaitsPayment||!order.invoice;
@@ -1408,7 +1413,7 @@ checkout.onsubmit=async event=>{
       ? 'You’ll receive your Delivery OTP when the delivery executive requests it at handover.'
       : 'SMS is temporarily unavailable. Keep your order number and contact Beauty Hub for updates.';
     $('whatsapp-order').href=guestCheckout?'/login?view=track-order&order='+order.id:'/account?view=orders';
-    $('whatsapp-order').textContent=guestCheckout?'Track order with mobile number':'My orders';
+    $('whatsapp-order').textContent=guestCheckout?(awaitsPayment?'Resume payment with mobile number':'Track order with mobile number'):'My orders';
     $('whatsapp-order').removeAttribute('target');
     if(awaitsPayment)await showOrderPayment(order);
     await sync();

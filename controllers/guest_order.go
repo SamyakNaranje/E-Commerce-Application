@@ -167,7 +167,7 @@ func (h GuestOrders) Place(c *gin.Context) {
 	// Retried requests can recover the original receipt. Payment access still expires
 	// relative to the original order placement.
 	setGuestCookie(c, "payment", order.ID, order.CreatedAt.Add(guestAccessDuration))
-	result := gin.H{"id": order.ID, "TotalPaise": order.TotalPaise, "Fulfillment": order.Fulfillment}
+	result := gin.H{"id": order.ID, "TotalPaise": order.TotalPaise, "Fulfillment": order.Fulfillment, "Status": order.Status}
 	if doc, err := invoiceForOrder(h.DB.WithContext(c.Request.Context()), order); err == nil {
 		result["invoice"] = doc
 	}

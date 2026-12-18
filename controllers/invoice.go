@@ -73,7 +73,7 @@ func newInvoice(order models.Order, payment models.Payment) invoiceDocument {
 		label = "Shop pickup details"
 	}
 	doc := invoiceDocument{
-		Title: "Paid invoice", Seller: invoiceSeller, Number: fmt.Sprintf("BH-%d", order.ID), OrderDate: date(order.CreatedAt),
+		Title: "Paid invoice", Seller: invoiceSeller, Number: fmt.Sprintf("BH-%d", order.ID), OrderDate: date(order.PlacementTime()),
 		PaidDate: date(recorded), Payment: method, Reference: payment.Reference, Address: order.DeliveryAddress, AddressLabel: label, Coupon: order.CouponCode,
 		Customer: order.ContactName, Phone: order.DeliveryPhone, PaymentStatus: strings.ToUpper(payment.Status),
 		StoreSubtotal: decimalINR(order.SubtotalPaise),
@@ -119,6 +119,9 @@ func newInvoice(order models.Order, payment models.Payment) invoiceDocument {
 }
 
 func invoiceForOrder(db *gorm.DB, order models.Order) (invoiceDocument, error) {
+	if order.IsPaymentReservation() {
+		return invoiceDocument{}, errOrderState
+	}
 	if order.Items == nil {
 		if err := db.Where("order_id = ?", order.ID).Order("id").Find(&order.Items).Error; err != nil {
 			return invoiceDocument{}, err
@@ -163,7 +166,7 @@ func (h Orders) Invoice(c *gin.Context) {
 		catalogError(c, err)
 		return
 	}
-	if order.Status == "cancelled" || (c.MustGet("user").(models.User).Guest && order.Status != "delivered") {
+	if order.Status == "cancelled" || order.IsPaymentReservation() || (c.MustGet("user").(models.User).Guest && order.Status != "delivered") {
 		c.JSON(409, gin.H{"error": "The invoice is available once payment is recorded."})
 		return
 	}

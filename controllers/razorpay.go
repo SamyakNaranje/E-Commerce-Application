@@ -67,7 +67,7 @@ func (h Payments) RazorpayStart(c *gin.Context) {
 		if err != nil {
 			return err
 		}
-		if order.Status != "pending" || payment.Status != "pending" || payment.AmountPaise <= 0 {
+		if !upiOrderPayable(order.Status) || payment.Status != "pending" || payment.AmountPaise <= 0 {
 			return errPaymentState
 		}
 		deadline := payment.UpdatedAt.Add(upiHoldDuration)
@@ -147,7 +147,7 @@ func (h Payments) settleRazorpay(ctx context.Context, localOrderID uint64, provi
 			return errPaymentState
 		}
 		if provider.Status == "authorized" && !provider.Captured {
-			if order.Status == "pending" && payment.Status == "pending" {
+			if upiOrderPayable(order.Status) && payment.Status == "pending" {
 				if err := tx.Model(&payment).Update("status", "submitted").Error; err != nil {
 					return err
 				}
@@ -158,7 +158,8 @@ func (h Payments) settleRazorpay(ctx context.Context, localOrderID uint64, provi
 		if provider.Status != "captured" || !provider.Captured {
 			return nil
 		}
-		if payment.Status != "pending" && payment.Status != "submitted" && !(order.Status == "cancelled" && payment.Status == "cancelled") {
+		expired := order.Status == "cancelled" || order.Status == models.OrderPaymentExpired
+		if !(upiOrderPayable(order.Status) && (payment.Status == "pending" || payment.Status == "submitted")) && !(expired && payment.Status == "cancelled") {
 			return errPaymentState
 		}
 		reference := paymentReference(provider.AcquirerData.RRN)
@@ -176,19 +177,13 @@ func (h Payments) settleRazorpay(ctx context.Context, localOrderID uint64, provi
 			return err
 		}
 		status = "paid"
-		if order.Status == "cancelled" {
+		if expired {
 			if err := tx.Create(&models.AuditLog{Action: "razorpay_late_capture", Resource: fmt.Sprintf("order:%d payment:%s", order.ID, provider.ID)}).Error; err != nil {
 				return err
 			}
-			return notifyCustomer(tx, order, fmt.Sprintf("Payment received for cancelled order #%d. Please contact Beauty Hub for refund review.", order.ID))
+			return notifyCustomer(tx, order, fmt.Sprintf("Payment received after checkout #%d closed. Please contact Beauty Hub for refund review.", order.ID))
 		}
-		if phonePattern.MatchString(order.DeliveryPhone) {
-			sms := models.NewOrderEventSMS(order.ID, models.OrderSMSPlaced, order.DeliveryPhone, order.ContactName)
-			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&sms).Error; err != nil {
-				return err
-			}
-		}
-		return notifyCustomer(tx, order, fmt.Sprintf("Payment successful! Your Beauty Hub order #%d has been placed and is awaiting shop confirmation.", order.ID))
+		return finalizePaidUPIOrder(tx, order, true)
 	})
 	return status, err
 }

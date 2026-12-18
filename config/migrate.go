@@ -44,6 +44,13 @@ func Migrate(db *gorm.DB) error {
 	); err != nil {
 		return err
 	}
+	// Existing unpaid Razorpay records are checkout reservations, including expired attempts.
+	if err := db.Exec("UPDATE orders o JOIN payments p ON p.order_id=o.id SET o.status=? WHERE o.status='pending' AND p.gateway='razorpay' AND p.status IN ('pending','submitted')", models.OrderAwaitingPayment).Error; err != nil {
+		return err
+	}
+	if err := db.Exec("UPDATE orders o JOIN payments p ON p.order_id=o.id SET o.status=? WHERE o.status='cancelled' AND p.gateway='razorpay' AND p.status='cancelled'", models.OrderPaymentExpired).Error; err != nil {
+		return err
+	}
 
 	// AutoMigrate leaves existing NOT NULL columns unchanged when the model permits NULL.
 	migrator := db.Migrator()

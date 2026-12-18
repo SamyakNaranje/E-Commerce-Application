@@ -92,7 +92,11 @@ func (h Checkout) Place(c *gin.Context){
  return err
  })
  if checkoutFailed(c, err, in.Method) {return}
- if placed {slog.Info("Order placed","user_id",uid,"order_id",order.ID,"total_paise",order.TotalPaise,"payment_method",in.Method)}
+ if placed {
+  event:="Order placed"
+  if order.IsPaymentReservation(){event="Checkout reserved"}
+  slog.Info(event,"user_id",uid,"order_id",order.ID,"total_paise",order.TotalPaise,"payment_method",in.Method)
+ }
  invoice,err:=invoiceForOrder(h.DB.WithContext(c.Request.Context()),order)
  if err!=nil {c.JSON(200,order);return}
  c.JSON(200,struct{models.Order; Invoice invoiceDocument `json:"invoice"`}{order,invoice})
@@ -159,7 +163,9 @@ func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Orde
  if total==0 {in.Method="cod"}
  gateway:=""
  if in.Method=="upi" && services.RazorpayConfigured(){gateway=services.RazorpayGateway}
- *order=models.Order{UserID:uid,CheckoutKey:in.Key,Status:"pending",TotalPaise:total,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address,DeliveryPhone:deliveryPhone,ContactName:contactName}
+ orderStatus:="pending"
+ if in.Method=="upi" {orderStatus=models.OrderAwaitingPayment}
+ *order=models.Order{UserID:uid,CheckoutKey:in.Key,Status:orderStatus,TotalPaise:total,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address,DeliveryPhone:deliveryPhone,ContactName:contactName}
  if guest && in.Fulfillment=="delivery" {
   order.DeliveryLatitude=in.Latitude
   order.DeliveryLongitude=in.Longitude
@@ -171,9 +177,9 @@ func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Orde
  if e:=tx.Create(&models.Payment{OrderID:order.ID,Method:in.Method,Status:"pending",AmountPaise:order.TotalPaise,Gateway:gateway}).Error;e!=nil{return e}
  if e:=tx.Where("user_id = ?",uid).Delete(&models.CartItem{}).Error;e!=nil{return e}
  message:=models.OrderPlacedMessage(order.ID)
- if gateway==services.RazorpayGateway {message=fmt.Sprintf("Order #%d is awaiting UPI payment.",order.ID)}
+ if order.IsPaymentReservation() {message=fmt.Sprintf("Checkout #%d is awaiting UPI payment. Your order will be placed once payment is verified.",order.ID)}
  if e:=notifyCustomer(tx,*order,message);e!=nil{return e}
- if gateway!=services.RazorpayGateway && phonePattern.MatchString(order.DeliveryPhone) {
+ if !order.IsPaymentReservation() && phonePattern.MatchString(order.DeliveryPhone) {
   sms:=models.NewOrderEventSMS(order.ID,models.OrderSMSPlaced,order.DeliveryPhone,order.ContactName)
   if e:=tx.Create(&sms).Error;e!=nil{return e}
  }

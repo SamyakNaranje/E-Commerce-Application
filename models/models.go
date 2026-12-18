@@ -99,6 +99,9 @@ type Coupon struct {
  ExpiresAt time.Time
  Active bool
 }
+const OrderAwaitingPayment = "awaiting_payment"
+const OrderPaymentExpired = "payment_expired"
+
 type Order struct {
  Base
  UserID uint64 `gorm:"not null;index;uniqueIndex:checkout_user_key"`
@@ -109,6 +112,7 @@ type Order struct {
  CouponCode string
  User User `json:"-"`
  Status string `gorm:"not null;default:pending"`
+ PlacedAt *time.Time `json:"placed_at,omitempty"`
  TotalPaise int64 `gorm:"check:total_paise >= 0"`
  Fulfillment string `gorm:"size:12;not null;default:delivery"`
  DeliveryDistanceMeters int
@@ -132,6 +136,15 @@ type OrderItem struct {
  UnitCostPaise int64 `gorm:"not null;default:0" json:"-"`
  UnitPricePaise int64 `gorm:"check:unit_price_paise >= 0"`
  MRPPaise *int64 `json:"mrp_paise,omitempty"`
+}
+
+func (o Order) IsPaymentReservation() bool {
+ return o.Status==OrderAwaitingPayment || o.Status==OrderPaymentExpired
+}
+
+func (o Order) PlacementTime() time.Time {
+ if o.PlacedAt!=nil {return *o.PlacedAt}
+ return o.CreatedAt
 }
 type Payment struct {
  Base
