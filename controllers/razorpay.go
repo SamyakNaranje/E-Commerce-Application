@@ -182,7 +182,13 @@ func (h Payments) settleRazorpay(ctx context.Context, localOrderID uint64, provi
 			}
 			return notifyCustomer(tx, order, fmt.Sprintf("Payment received for cancelled order #%d. Please contact Beauty Hub for refund review.", order.ID))
 		}
-		return notifyCustomer(tx, order, fmt.Sprintf("UPI payment verified for order #%d. Your order is awaiting shop confirmation.", order.ID))
+		if phonePattern.MatchString(order.DeliveryPhone) {
+			sms := models.NewOrderEventSMS(order.ID, models.OrderSMSPlaced, order.DeliveryPhone, order.ContactName)
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&sms).Error; err != nil {
+				return err
+			}
+		}
+		return notifyCustomer(tx, order, fmt.Sprintf("Payment successful! Your Beauty Hub order #%d has been placed and is awaiting shop confirmation.", order.ID))
 	})
 	return status, err
 }

@@ -92,6 +92,9 @@ func(h Orders) detail(c *gin.Context,admin bool){
  history:=[]models.OrderEvent{}
  if e:=h.DB.Where("order_id = ?",o.ID).Order("id ASC").Find(&history).Error;e!=nil{catalogError(c,e);return}
  result:=gin.H{"order":o,"payment":p,"history":history}
+ if admin {
+  result["customer_contact"]=gin.H{"name":o.ContactName,"mobile":o.DeliveryPhone,"delivery_address":o.DeliveryAddress}
+ }
  if !admin {
   result["delivery_otp_enabled"]=true
   if doc,err:=invoiceForOrder(h.DB.WithContext(c.Request.Context()),o);err==nil {result["invoice"]=doc}

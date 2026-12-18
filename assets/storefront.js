@@ -1297,11 +1297,25 @@ async function showOrderPayment(order) {
   $('order-message').after(box);
   const path=(guestCheckout?'/guest':'')+'/orders/'+order.id+'/payment';
   const lifecycle={
+    autoOpen:true,
     beforeOpen:()=>{
       if(bag.open){razorpayBagSuspended=true;suspendedCheckoutClose++;bag.close();}
     },
     afterClose:()=>{
       if(razorpayBagSuspended){razorpayBagSuspended=false;if(!bag.open)bag.showModal();}
+    },
+    onPaid:details=>{
+      const cancelled=details.order_status==='cancelled';
+      $('order-message').textContent=cancelled
+        ? 'Payment received for cancelled order #'+order.id+'. Please contact Beauty Hub for refund review.'
+        : 'Your Beauty Hub order #'+order.id+' has been successfully placed.\n'+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
+      if(details.invoice){
+        const preview=$('checkout-order-invoice');
+        preview.replaceChildren();preview.hidden=false;
+        renderBeautyInvoice(details.invoice,preview);
+      }
+      $('guest-handover-sms-note').hidden=cancelled||!guestCheckout||order.Fulfillment!=='delivery';
+      step('confirmation',cancelled?'Payment received':'Order successful');
     },
   };
   await showUPIPaymentStatus(box,()=>api(path),reference=>api(path+'/reference','POST',{reference}),razorpayPaymentActions(api,path,lifecycle));
@@ -1378,23 +1392,25 @@ checkout.onsubmit=async event=>{
     }
     placed=true;
     key=null;
-    step('confirmation','Order placed');
+    const awaitsPayment=method==='upi' && order.TotalPaise>0;
+    $('checkout-thanks').hidden=awaitsPayment;
+    step('confirmation',awaitsPayment?'Complete payment':'Order placed');
     $('order-push-option').hidden=true;
     if(!guestCheckout)void updateOrderPushOption();
-    $('order-message').textContent='Hey '+contact.recipient.trim().split(/\s+/)[0]+', your Beauty Hub order #'+order.id+' has been placed.\n'+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
+    $('order-message').textContent=(awaitsPayment?'Order #'+order.id+' · Awaiting payment':'Hey '+contact.recipient.trim().split(/\s+/)[0]+', your Beauty Hub order #'+order.id+' has been placed.')+'\n'+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
     const invoicePreview=$('checkout-order-invoice');
     invoicePreview.replaceChildren();
-    invoicePreview.hidden=!order.invoice;
-    if(order.invoice)renderBeautyInvoice(order.invoice,invoicePreview);
+    invoicePreview.hidden=awaitsPayment||!order.invoice;
+    if(!awaitsPayment&&order.invoice)renderBeautyInvoice(order.invoice,invoicePreview);
     const handoverNote=$('guest-handover-sms-note');
-    handoverNote.hidden=!guestCheckout || order.Fulfillment!=='delivery';
+    handoverNote.hidden=awaitsPayment || !guestCheckout || order.Fulfillment!=='delivery';
     handoverNote.textContent=$('guest-sms-note').hidden
       ? 'You’ll receive your Delivery OTP when the delivery executive requests it at handover.'
       : 'SMS is temporarily unavailable. Keep your order number and contact Beauty Hub for updates.';
     $('whatsapp-order').href=guestCheckout?'/login?view=track-order&order='+order.id:'/account?view=orders';
     $('whatsapp-order').textContent=guestCheckout?'Track order with mobile number':'My orders';
     $('whatsapp-order').removeAttribute('target');
-    if(method==='upi')await showOrderPayment(order);
+    if(awaitsPayment)await showOrderPayment(order);
     await sync();
   } catch (failure) {
     if(failure.code==='guest_otp_required' && guestCheckout && guestVerification) {

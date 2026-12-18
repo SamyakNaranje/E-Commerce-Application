@@ -170,8 +170,10 @@ func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Orde
  if e:=tx.Create(&items).Error;e!=nil{return e}
  if e:=tx.Create(&models.Payment{OrderID:order.ID,Method:in.Method,Status:"pending",AmountPaise:order.TotalPaise,Gateway:gateway}).Error;e!=nil{return e}
  if e:=tx.Where("user_id = ?",uid).Delete(&models.CartItem{}).Error;e!=nil{return e}
- if e:=notifyCustomer(tx,*order,models.OrderPlacedMessage(order.ID));e!=nil{return e}
- if phonePattern.MatchString(order.DeliveryPhone) {
+ message:=models.OrderPlacedMessage(order.ID)
+ if gateway==services.RazorpayGateway {message=fmt.Sprintf("Order #%d is awaiting UPI payment.",order.ID)}
+ if e:=notifyCustomer(tx,*order,message);e!=nil{return e}
+ if gateway!=services.RazorpayGateway && phonePattern.MatchString(order.DeliveryPhone) {
   sms:=models.NewOrderEventSMS(order.ID,models.OrderSMSPlaced,order.DeliveryPhone,order.ContactName)
   if e:=tx.Create(&sms).Error;e!=nil{return e}
  }

@@ -45,6 +45,11 @@ func (h Payments) Details(c *gin.Context) {
 		return
 	}
 	out := gin.H{"payment": p, "order_status": order.Status}
+	if p.Status == "paid" {
+		if invoice, err := invoiceForOrder(h.DB.WithContext(c.Request.Context()), order); err == nil {
+			out["invoice"] = invoice
+		}
+	}
 	if p.Gateway == services.RazorpayGateway {
 		out["razorpay_order_started"] = p.RazorpayOrderID != nil
 		if p.Status == "pending" && order.Status == "pending" && p.AmountPaise > 0 {

@@ -44,7 +44,7 @@ function displayDetails(data, parent) {
 const recordFields = {
   Inventory: ['name','sku','category','price_paise','quantity','status','expiry_date'],
   Customers: ['name','email','phone','customer_type','wholesale_approved','active','created_at'],
-  Payments: ['id','OrderID','Method','AmountPaise','Status','Reference','updated_at'],
+  Payments: ['id','OrderID','Method','gateway','AmountPaise','Status','razorpay_payment_id','Reference','updated_at'],
   'Admin orders': ['id','customer_name','Fulfillment','Status','payment_status','TotalPaise','DeliveryAddress','created_at'],
   Sales: ['day','orders','gross_paise'],
   'Order margins': ['order_id','merchandise_paise','cost_paise','margin_paise'],
@@ -105,10 +105,19 @@ function adminOrderDetails(row,details,refresh) {
     loading=true;
     content.replaceChildren();
     try {
-      const {order,payment,history}=await api('/admin/orders/'+row.id);
+      const {order,payment,history,customer_contact}=await api('/admin/orders/'+row.id);
       if(!details.isConnected)return;
       const {Items,...orderFields}=order;
-      for(const [heading,records] of [['Order',orderFields],['Order items',Items || []],['Payment',payment],['Order history',history]]) {
+      const paymentDetails=payment.gateway==='razorpay'?{
+        gateway:'Razorpay',method:'UPI',status:payment.Status,amount_paise:payment.AmountPaise,currency:'INR',
+        razorpay_order_id:payment.razorpay_order_id,razorpay_payment_id:payment.razorpay_payment_id,
+        bank_reference:payment.Reference?.startsWith('RAZORPAY-')?'':payment.Reference,
+        verified_at:payment.upi_transaction?.verified_at,verification_source:payment.upi_transaction?.verification_source,
+      }:payment;
+      const sections=[['Order',orderFields]];
+      if(customer_contact)sections.push(['Customer and delivery details',customer_contact]);
+      sections.push(['Order items',Items || []],['Payment',paymentDetails],['Order history',history]);
+      for(const [heading,records] of sections) {
         const section=el('section','',content);
         el('h4',heading,section);
         displayDetails(records,section);
