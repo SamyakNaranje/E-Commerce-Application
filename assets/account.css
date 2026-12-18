@@ -124,7 +124,31 @@ main:has(> #app.account-layout:not([hidden])) {
 .signup-avatar { display:flex; align-items:center; gap:10px; }
 .signup-avatar select { min-height:44px; flex:1; min-width:0; }
 .profile-editor input[type="checkbox"] { justify-self:start; }
-.invoice-links { display:flex; flex-wrap:wrap; gap:.65rem; margin:.55rem 0; }
+.invoice-links { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:.75rem 0 .25rem; }
+.invoice-links > :is(a, button) {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  box-sizing:border-box;
+  max-width:100%;
+  min-height:44px;
+  padding:.55rem .85rem;
+  border:1px solid #762941;
+  border-radius:8px;
+  background:#fff;
+  color:#762941;
+  font:inherit;
+  font-size:.9rem;
+  font-weight:600;
+  line-height:1.35;
+  text-align:center;
+  text-decoration:none;
+  cursor:pointer;
+}
+.invoice-links > :is(a, button):first-child { background:#762941; color:#fff; }
+.invoice-links > :is(a, button):hover { background:#f9edf1; }
+.invoice-links > :is(a, button):first-child:hover { background:#632137; }
+.invoice-links > :is(a, button):focus-visible { outline:2px solid #762941; outline-offset:3px; }
 .notification-count { margin-inline-start:.45rem; padding:.08rem .35rem; border-radius:1rem; background:#762941; color:#fff; font-size:.75rem; }
 .notification-list { display:grid; gap:.4rem; margin-top:.6rem; }
 .notification-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:.7rem; min-height:44px; width:100%; padding:.65rem .8rem; text-align:start; background:#fffdfc; color:#675258; border-color:#eadce0; }
@@ -163,7 +187,6 @@ main:has(> #app.account-layout:not([hidden])) {
   padding: 0;
 }
 
-.invoice-links { align-items: center; }
 .invoice-design {
   display: grid;
   grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
@@ -182,6 +205,7 @@ main:has(> #app.account-layout:not([hidden])) {
 .invoice-design-controls label { display: flex; align-items: center; justify-content: space-between; gap: .45rem; }
 .invoice-design-controls input[type="color"] { width: 2.65rem; height: 2.2rem; padding: .2rem; cursor: pointer; }
 .invoice-design-controls .invoice-links { margin: 0; }
+.invoice-design-controls .invoice-links > a { width:100%; }
 .invoice-preview-label { margin: 0 0 .55rem; color: #725e65; font-size: .9rem; }
 #panel .invoice-preview {
   padding: 0;
