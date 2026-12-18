@@ -61,6 +61,8 @@ SMSGATE_SIM_NUMBER=
 
 Leave the SIM number blank to use the phone's default SMS SIM, or enter the slot number, such as `1` or `2`. Keep the phone online and the gateway service running. Beauty Hub sends the destination number and code to SMSGate over HTTPS. SMSGate forwards the request to the selected phone, which sends the SMS through its SIM. Your carrier's SMS plan applies.
 
+Guest checkout requires a six-digit order confirmation OTP before either cash or UPI orders can be placed. The code expires after five minutes, allows five attempts, and can be resent after one minute. Verification is tied to the mobile number and checkout attempt for 15 minutes. Apply `go run . -migrate` before starting this version to add the verification fields. The existing SMS gateway configuration is used for checkout confirmation.
+
 The order placement message includes the customer's name and order number. For guest and account customers, Beauty Hub sends and shows the four-digit delivery OTP only after the assigned executive requests it. Guests can also see it in verified order tracking, and signed-in customers can see it in My Orders.
 
 After verified delivery, Beauty Hub sends the same English confirmation by SMS and in the app to both guest and account customers. The SMS uses the order's delivery mobile number.

@@ -32,8 +32,9 @@ var guestKeyPattern = regexp.MustCompile("^[a-f0-9]{32}$")
 var guestOTPPattern = regexp.MustCompile("^[0-9]{6}$")
 
 type GuestOrders struct {
-	DB      *gorm.DB
-	SendOTP func(context.Context, string, string, models.Order, models.Payment, time.Time) error
+	DB              *gorm.DB
+	SendOTP         func(context.Context, string, string, models.Order, models.Payment, time.Time) error
+	SendCheckoutOTP func(context.Context, string, string, time.Time) error
 }
 
 func (h GuestOrders) smsReady() bool {
@@ -105,20 +106,23 @@ func (h GuestOrders) Place(c *gin.Context) {
 		cart = append(cart, models.CartItem{ProductID: row.ProductID, Quantity: row.Quantity})
 	}
 	in.Key = fmt.Sprintf("%x", sha256.Sum256([]byte(in.Key)))
-	guest := models.GuestOrder{Key: in.Key, Phone: in.Phone}
+	var guest models.GuestOrder
 	var order models.Order
 	err := h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&guest).Error; err != nil {
-			return err
-		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&guest, "`key` = ?", in.Key).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errGuestCheckoutOTP
+			}
 			return err
 		}
 		if guest.Phone != in.Phone {
-			return errCheckout
+			return errGuestCheckoutOTP
 		}
 		if guest.OrderID != nil {
 			return tx.First(&order, *guest.OrderID).Error
+		}
+		if guest.CheckoutVerifiedUntil == nil || !time.Now().Before(*guest.CheckoutVerifiedUntil) {
+			return errGuestCheckoutOTP
 		}
 		if err := services.ConsumeSecurityThrottle(tx, "guest-checkout", in.Phone, 5, time.Hour); err != nil {
 			return err
@@ -149,6 +153,10 @@ func (h GuestOrders) Place(c *gin.Context) {
 		}
 		return tx.Model(&guest).Update("order_id", order.ID).Error
 	})
+	if errors.Is(err, errGuestCheckoutOTP) {
+		c.JSON(401, gin.H{"code": "guest_otp_required", "error": "Verify your mobile number with an OTP before placing your order."})
+		return
+	}
 	if errors.Is(err, services.ErrSecurityRateLimit) {
 		c.JSON(429, gin.H{"error": "Too many orders for this mobile number. Please try again later."})
 		return

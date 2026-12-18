@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -47,9 +48,14 @@ func TestGuestCheckoutTrackingAndHandover(t *testing.T) {
 		payment     models.Payment
 	}
 	sent := make(chan sms, 4)
+	checkoutCodes := make(chan sms, 4)
 	router := gin.New()
 	register(router, db, controllers.GuestOrders{
 		DB: db,
+		SendCheckoutOTP: func(_ context.Context, phone, code string, _ time.Time) error {
+			checkoutCodes <- sms{phone: phone, code: code}
+			return nil
+		},
 		SendOTP: func(_ context.Context, phone, code string, order models.Order, payment models.Payment, _ time.Time) error {
 			sent <- sms{phone: phone, code: code, order: order, payment: payment}
 			return nil
@@ -100,8 +106,55 @@ func TestGuestCheckoutTrackingAndHandover(t *testing.T) {
 	place := func(key, mobile, location string) string {
 		return fmt.Sprintf(`{"recipient":"Guest shopper","phone":%q,"city":"Wardha","postal_code":"442001","fulfillment":"delivery","method":"cod","idempotency_key":%q,"items":[{"product_id":%d,"quantity":1}],%s}`, mobile, key, product.ID, location)
 	}
-	pinned := place("0123456789abcdef0123456789abcdef", phone, `"latitude":20.745,"longitude":78.602`)
+	firstKey := fmt.Sprintf("%032x", time.Now().UnixNano())
+	secondKey := fmt.Sprintf("%032x", time.Now().UnixNano()+1)
+	requestCheckoutOTP := func(key, mobile string) string {
+		t.Helper()
+		request := fmt.Sprintf(`{"phone":%q,"idempotency_key":%q}`, mobile, key)
+		call("POST", checkoutURL+"/otp/request", request, "", 202)
+		message := <-checkoutCodes
+		if message.phone != mobile || len(message.code) != 6 {
+			t.Fatal("checkout OTP must be sent to the supplied mobile")
+		}
+		return message.code
+	}
+	verifyCheckoutOTP := func(key, mobile, code string, want int) {
+		t.Helper()
+		call("POST", checkoutURL+"/otp/verify", fmt.Sprintf(`{"phone":%q,"idempotency_key":%q,"code":%q}`, mobile, key, code), "", want)
+	}
+	pinned := place(firstKey, phone, `"latitude":20.745,"longitude":78.602`)
 	call("POST", checkoutURL, strings.Replace(pinned, phone, "987654321x", 1), "", 400)
+	call("POST", checkoutURL, pinned, "", 401)
+	code := requestCheckoutOTP(firstKey, phone)
+	var checkoutChallenge models.GuestOrder
+	if err := db.First(&checkoutChallenge, "`key` = ?", fmt.Sprintf("%x", sha256.Sum256([]byte(firstKey)))).Error; err != nil || checkoutChallenge.CheckoutOTPDigest == code || checkoutChallenge.CheckoutOTPExpiresAt == nil {
+		t.Fatal("checkout OTP must be stored as a timed digest")
+	}
+	if err := db.Model(&checkoutChallenge).Update("checkout_otp_expires_at", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	verifyCheckoutOTP(firstKey, phone, code, 401)
+	if err := db.Model(&checkoutChallenge).Update("checkout_otp_expires_at", time.Now().Add(time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	call("POST", checkoutURL, pinned, "", 401)
+	call("POST", checkoutURL, strings.Replace(pinned, `"method":"cod"`, `"method":"upi"`, 1), "", 401)
+	verifyCheckoutOTP(firstKey, wrongPhone, code, 401)
+	wrongCheckoutCode := "000000"
+	if code == wrongCheckoutCode {
+		wrongCheckoutCode = "111111"
+	}
+	verifyCheckoutOTP(firstKey, phone, wrongCheckoutCode, 401)
+	call("POST", checkoutURL, pinned, "", 401)
+	verifyCheckoutOTP(firstKey, phone, code, 200)
+	if err := db.Model(&checkoutChallenge).Update("checkout_verified_until", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	call("POST", checkoutURL, pinned, "", 401)
+	if err := db.Model(&checkoutChallenge).Update("checkout_verified_until", time.Now().Add(time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	call("POST", checkoutURL, strings.Replace(pinned, phone, wrongPhone, 1), "", 401)
 	call("POST", checkoutURL, strings.Replace(pinned, "20.745", "24.745", 1), "", 409)
 	w := call("POST", checkoutURL, pinned, "", 200)
 	paymentCookie := responseCookie(w)
@@ -114,7 +167,10 @@ func TestGuestCheckoutTrackingAndHandover(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &retry); err != nil || retry.ID != order.ID {
 		t.Fatalf("guest checkout retry placed a different order: %s", w.Body)
 	}
-	w = call("POST", checkoutURL, place("abcdef0123456789abcdef0123456789", wrongPhone, `"line":"Test street"`), "", 200)
+	otherCheckout := place(secondKey, wrongPhone, `"line":"Test street"`)
+	call("POST", checkoutURL, otherCheckout, "", 401)
+	verifyCheckoutOTP(secondKey, wrongPhone, requestCheckoutOTP(secondKey, wrongPhone), 200)
+	w = call("POST", checkoutURL, otherCheckout, "", 200)
 	var other models.Order
 	if err := json.Unmarshal(w.Body.Bytes(), &other); err != nil || other.ID == order.ID {
 		t.Fatalf("guest address checkout failed: %s", w.Body)

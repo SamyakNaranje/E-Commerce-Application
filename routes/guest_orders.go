@@ -8,6 +8,8 @@ import (
 
 func registerGuestOrders(r *gin.Engine, guest controllers.GuestOrders, payments controllers.Payments) {
 	r.GET("/api/guest/checkout/options", guest.Options)
+	r.POST("/api/guest/checkout/otp/request", middleware.RateLimit(5), guest.RequestCheckoutOTP)
+	r.POST("/api/guest/checkout/otp/verify", middleware.RateLimit(15), guest.VerifyCheckoutOTP)
 	r.POST("/api/guest/checkout", middleware.RateLimit(15), guest.Place)
 	r.POST("/api/guest/track/request", middleware.RateLimit(5), guest.RequestOTP)
 	r.POST("/api/guest/track/verify", middleware.RateLimit(10), guest.VerifyOTP)

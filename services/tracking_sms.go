@@ -89,6 +89,11 @@ func sendOrderOTP(ctx context.Context, phone, code string, length int, message, 
 	return sendOrderSMS(ctx, phone, message, messageID, sendBy)
 }
 
+func SendGuestCheckoutOTP(ctx context.Context, phone, code string, expiresAt time.Time) error {
+	message := fmt.Sprintf("Your Beauty Hub order confirmation OTP is %s. Enter it to confirm your mobile number before placing your order. Valid for 5 minutes. Do not share this code.", code)
+	return sendOrderOTP(ctx, phone, code, 6, message, "", expiresAt)
+}
+
 func sendOrderSMS(ctx context.Context, phone, message, messageID string, sendBy time.Time) error {
 	const digits = "0123456789"
 	if len(phone) != 10 || strings.Trim(phone, digits) != "" || !sendBy.After(time.Now()) {

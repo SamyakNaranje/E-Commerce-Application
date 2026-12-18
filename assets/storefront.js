@@ -6,6 +6,7 @@ let items=[], cart=[], current, key, deliverySelection, placed=false;
 let detailRequest=0, checkoutStage='delivery', checkoutDeliveryCharge=null, appliedCoupon=null, upiAvailable=false;
 let guestCheckout=false, guestLocationOnly=false, locationRequest=0;
 let guestDeliveryMethod='address', guestDeliveryArea={};
+let guestVerification=null, guestOTPTimer;
 const guestKey = 'beauty-hub-guest-cart';
 let guest = JSON.parse(sessionStorage.getItem(guestKey) || '[]');
 let shopper;
@@ -644,6 +645,8 @@ function checkoutStep(stage) {
   $('checkout-payment').hidden=stage!=='payment';
   $('checkout-error').textContent='';
   $('place-order').textContent=stage==='delivery'?'Continue to payment':'Place order';
+  if(stage==='delivery')$('place-order').disabled=false;
+  $('guest-mobile-verified').hidden=stage!=='payment' || !guestCheckout || !guestVerification?.verified;
   step('checkout',stage==='delivery'?'Delivery details':'Payment');
   if(bag.open) $('bag-title').focus({preventScroll:true});
 }
@@ -1100,12 +1103,120 @@ async function continueToPayment() {
     ? 'Shop pickup · '+$('pickup-address').textContent
     : 'Deliver to '+contact.recipient+' · '+(address.line||'Shared map location')+', '+address.city+' '+address.postal_code;
   checkoutStep('payment');
+  if(guestCheckout) {
+    if(guestVerification?.phone!==contact.phone) {
+      guestVerification={phone:contact.phone,key:newCheckoutKey(),verified:false,retryAt:0};
+    }
+    if(!guestVerification.verified) openGuestOTP();
+    else showVerifiedMobile();
+  }
 }
 const checkoutPhone=$('customer-phone');
 checkoutPhone.addEventListener('input',()=>{
   checkoutPhone.value=checkoutPhone.value.replace(/[^0-9]/g,'').slice(0,10);
   checkoutPhone.setCustomValidity('');
 });
+
+const guestOTPDialog=$('guest-order-otp');
+const guestOTPCode=$('guest-otp-code');
+const guestOTPStatus=$('guest-otp-status');
+const guestOTPVerify=$('guest-otp-verify');
+const guestOTPResend=$('guest-otp-resend');
+
+function newCheckoutKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+}
+
+function guestOTPMessage(message,error=false) {
+  guestOTPStatus.textContent=message;
+  guestOTPStatus.dataset.error=String(error);
+}
+
+function updateGuestOTPControls() {
+  const state=guestVerification;
+  const seconds=Math.max(0,Math.ceil(((state?.retryAt||0)-Date.now())/1000));
+  guestOTPResend.disabled=!!(state?.sending || state?.verifying || seconds);
+  guestOTPResend.textContent=seconds?'Resend OTP in '+seconds+'s':'Resend OTP';
+  guestOTPVerify.disabled=!!(state?.sending || state?.verifying);
+}
+
+function showVerifiedMobile() {
+  const message=$('guest-mobile-verified');
+  message.textContent='Mobile verified: +91 '+guestVerification.phone;
+  message.hidden=false;
+}
+
+function finishGuestVerification(state) {
+  if(guestVerification!==state)return;
+  state.verified=true;
+  showVerifiedMobile();
+  $('place-order').disabled=false;
+  if(guestOTPDialog.open)guestOTPDialog.close();
+}
+
+async function requestGuestOTP() {
+  const state=guestVerification;
+  if(!state || state.sending || Date.now()<state.retryAt)return;
+  state.sending=true;
+  state.retryAt=Date.now()+60000;
+  guestOTPCode.value='';
+  guestOTPMessage('Sending your order confirmation OTP…');
+  updateGuestOTPControls();
+  try {
+    const result=await api('/guest/checkout/otp/request','POST',{phone:state.phone,idempotency_key:state.key});
+    if(guestVerification!==state)return;
+    if(result.verified_until) { finishGuestVerification(state); return; }
+    state.sent=true;
+    guestOTPMessage('OTP sent. Enter the 6-digit code within 5 minutes.');
+    if(guestOTPDialog.open)guestOTPCode.focus();
+  } catch(error) {
+    if(guestVerification===state)guestOTPMessage(error.message,true);
+  } finally {
+    state.sending=false;
+    if(guestVerification===state)updateGuestOTPControls();
+  }
+}
+
+function openGuestOTP() {
+  if(guestOTPDialog.open)return;
+  $('guest-mobile-verified').hidden=true;
+  $('place-order').disabled=true;
+  $('guest-otp-phone').textContent='+91 '+guestVerification.phone;
+  guestOTPCode.value='';
+  guestOTPMessage(guestVerification.sent?'Enter the OTP from your SMS or request a new code.':'Request an OTP to confirm your mobile number.');
+  guestOTPDialog.showModal();
+  updateGuestOTPControls();
+  clearInterval(guestOTPTimer);
+  guestOTPTimer=setInterval(updateGuestOTPControls,1000);
+  if(!guestVerification.sent && !guestVerification.sending)void requestGuestOTP();
+}
+
+guestOTPCode.addEventListener('input',()=>{
+  guestOTPCode.value=guestOTPCode.value.replace(/[^0-9]/g,'').slice(0,6);
+});
+$('guest-otp-cancel').onclick=()=>guestOTPDialog.close();
+guestOTPResend.onclick=()=>void requestGuestOTP();
+guestOTPDialog.addEventListener('close',()=>{
+  clearInterval(guestOTPTimer);
+  if(!guestVerification?.verified && bag.open && checkoutStage==='payment')checkoutStep('delivery');
+});
+$('guest-otp-form').onsubmit=async event=>{
+  event.preventDefault();
+  const state=guestVerification;
+  if(!state || state.sending || state.verifying)return;
+  state.verifying=true;
+  guestOTPMessage('Verifying OTP…');
+  updateGuestOTPControls();
+  try {
+    await api('/guest/checkout/otp/verify','POST',{phone:state.phone,idempotency_key:state.key,code:guestOTPCode.value});
+    if(guestVerification===state)finishGuestVerification(state);
+  } catch(error) {
+    if(guestVerification===state)guestOTPMessage(error.message,true);
+  } finally {
+    state.verifying=false;
+    if(guestVerification===state)updateGuestOTPControls();
+  }
+};
 
 async function showOrderPayment(order) {
   const box=node('div','',$('confirmation'));
@@ -1164,19 +1275,25 @@ checkout.onsubmit=async event=>{
     }
     const contact=checkoutContact();
     if(!contact) return;
+    if(guestCheckout && (!guestVerification?.verified || guestVerification.phone!==contact.phone)) {
+      if(guestVerification?.phone!==contact.phone)guestVerification={phone:contact.phone,key:newCheckoutKey(),verified:false,retryAt:0};
+      openGuestOTP();
+      return;
+    }
     const fulfillment=selectedFulfillment();
     const payload={fulfillment,...contact,coupon:appliedCoupon?.code||''};
     if(fulfillment==='delivery') {
       if(!deliverySelection || (!guestCheckout && !deliverySelection.address_id)) throw Error('Go back and choose a delivery address.');
       Object.assign(payload,deliverySelection);
     }
-    key=key||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+    key=guestCheckout?guestVerification.key:key||newCheckoutKey();
     const method=checkout.elements.paymentMethod.value==='upi'?'upi':'cod';
     if(guestCheckout)payload.items=cart.map(({product,quantity})=>({product_id:product.id,quantity}));
     const order=await api(guestCheckout?'/guest/checkout':'/checkout','POST',{...payload,method,idempotency_key:key});
     if(guestCheckout) {
       guest=[];
       saveGuest();
+      guestVerification=null;
     }
     placed=true;
     key=null;
@@ -1199,6 +1316,13 @@ checkout.onsubmit=async event=>{
     if(method==='upi')await showOrderPayment(order);
     await sync();
   } catch (failure) {
+    if(failure.code==='guest_otp_required' && guestCheckout && guestVerification) {
+      guestVerification.verified=false;
+      guestVerification.sent=false;
+      guestVerification.retryAt=0;
+      openGuestOTP();
+      return;
+    }
     if(failure.code==='upi_unavailable') {upiAvailable=false;updateCheckoutTotals();}
     if(failure.code==='coupon_unavailable') {
       appliedCoupon=null;
@@ -1209,7 +1333,7 @@ checkout.onsubmit=async event=>{
     }
     if (!placed) error.textContent=failure.message;
   } finally {
-    submit.disabled=false;
+    submit.disabled=guestCheckout && checkoutStage==='payment' && !guestVerification?.verified && !placed;
     checkoutBack.disabled=false;
   }
 };
