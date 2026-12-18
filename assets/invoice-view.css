@@ -1,4 +1,4 @@
-.beauty-invoice{--invoice-header:#762941;--invoice-header-text:#fff;--invoice-table:#f6c7d6;--invoice-table-text:#762941;border:1px solid #eddce2;border-radius:.7rem;overflow:hidden;background:white;color:#302125;text-align:left}
+.beauty-invoice{--invoice-header:#c86a88;--invoice-header-text:#000;--invoice-table:#f6c7d6;--invoice-table-text:#762941;border:1px solid #eddce2;border-radius:.7rem;overflow:hidden;background:white;color:#302125;text-align:left}
 .beauty-invoice>header{display:flex;justify-content:space-between;align-items:flex-start;gap:.65rem;background:var(--invoice-header);color:var(--invoice-header-text);padding:1.1rem 1.2rem;border-bottom:3px solid var(--invoice-table)}
 .beauty-invoice header strong{display:block;font-size:clamp(1.4rem,4vw,2rem)}
 .beauty-invoice header span{display:block;margin-top:.3rem}

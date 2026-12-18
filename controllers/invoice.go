@@ -36,7 +36,7 @@ var invoiceHTML = template.Must(template.New("invoice").Parse(`<!doctype html>
 <title>{{.Seller}} invoice {{.Number}}</title>
 <style>
 body{margin:2rem auto;width:min(92%,50rem);font:16px system-ui;color:#302125}
-header{background:#762941;color:white;padding:1.3rem 1.5rem}header p,h1{margin:.25rem 0}
+header{background:#c86a88;color:#000;padding:1.3rem 1.5rem}header p,h1{margin:.25rem 0}
 h2{color:#762941;font-size:1rem;margin:1.5rem 0 .35rem}p{overflow-wrap:anywhere}
 .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.35rem 1rem;margin:1.2rem 0}
 .meta div{overflow-wrap:anywhere}.meta b{display:block}.table{overflow:auto}

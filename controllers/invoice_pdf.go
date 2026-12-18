@@ -71,7 +71,7 @@ const (
 )
 
 const (
-	defaultInvoiceHeader = "#762941"
+	defaultInvoiceHeader = "#c86a88"
 	defaultInvoiceTable  = "#f6c7d6"
 )
 
@@ -117,7 +117,7 @@ func invoiceRGB(value string) (string, string, error) {
 	if .2126*linear(r)+.7152*linear(g)+.0722*linear(b) < .179 {
 		foreground = "1 1 1"
 	}
-	return fmt.Sprintf("%.2f %.2f %.2f", r, g, b), foreground, nil
+	return fmt.Sprintf("%.4f %.4f %.4f", r, g, b), foreground, nil
 }
 
 func (p *invoicePage) money(right, y, size int, font, color, amount string) {
