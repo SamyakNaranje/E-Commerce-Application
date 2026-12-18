@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -167,14 +168,34 @@ func developmentSettings() (mode, bind string) {
 	return mode, bind
 }
 
+func developmentPowerShell() (string, error) {
+	// Windows PowerShell can be installed without its directory being on PATH.
+	candidates := []string{
+		filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+		filepath.Join(os.Getenv("ProgramFiles"), "PowerShell", "7", "pwsh.exe"),
+		"powershell.exe",
+		"pwsh.exe",
+	}
+	for _, candidate := range candidates {
+		if path, err := exec.LookPath(candidate); err == nil && filepath.IsAbs(path) {
+			return path, nil
+		}
+	}
+	return "", errors.New("live reload requires Windows PowerShell or PowerShell 7. Use go run . -no-reload to start on port 4200 without file watching")
+}
+
 func runDevelopmentLauncher(bind string) error {
+	shell, err := developmentPowerShell()
+	if err != nil {
+		return err
+	}
 	args := []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "dev.ps1"}
 	if bind == "0.0.0.0" {
 		args = append(args, "-Lan")
 	} else if bind != "" {
 		args = append(args, "-BindAddress", bind)
 	}
-	cmd := exec.Command("powershell.exe", args...)
+	cmd := exec.Command(shell, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }
