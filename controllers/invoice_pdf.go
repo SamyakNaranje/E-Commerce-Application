@@ -120,7 +120,7 @@ func invoiceRGB(value string) (string, string, error) {
 	return fmt.Sprintf("%.4f %.4f %.4f", r, g, b), foreground, nil
 }
 
-func invoiceMoneyLayout(amount string, size int) (string, int) {
+func invoiceMoneyText(amount string) string {
 	whole, fraction, _ := strings.Cut(strings.TrimPrefix(amount, "-"), ".")
 	if len(whole) > 3 {
 		grouped := whole[len(whole)-3:]
@@ -131,7 +131,11 @@ func invoiceMoneyLayout(amount string, size int) (string, int) {
 		}
 		whole += "," + grouped
 	}
-	amount = whole + "." + fraction
+	return whole + "." + fraction
+}
+
+func invoiceMoneyLayout(amount string, size int) (string, int) {
+	amount = invoiceMoneyText(amount)
 	width := int(float64(size) * (float64(len(amount))*0.556 - float64(strings.Count(amount, ",")+1)*0.278))
 	return amount, width + size
 }

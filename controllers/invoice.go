@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/SamyakNaranje/E-Commerce-Application/assets"
 	"github.com/SamyakNaranje/E-Commerce-Application/models"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -31,29 +32,54 @@ type invoiceDocument struct {
 	Totals                                                                                        []invoiceField
 }
 
-var invoiceHTML = template.Must(template.New("invoice").Parse(`<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+var invoiceHTML = template.Must(template.New("invoice").Funcs(template.FuncMap{
+	"invoiceCSS": func() template.CSS { return template.CSS(assets.InvoiceCSS) },
+	"money": func(value string) string {
+		if value == "" {
+			return "\u2014"
+		}
+		return "\u20b9" + invoiceMoneyText(value)
+	},
+}).Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>{{.Seller}} invoice {{.Number}}</title>
 <style>
-body{margin:2rem auto;width:min(92%,50rem);font:16px system-ui;color:#302125}
-header{background:#c86a88;color:#000;padding:1.3rem 1.5rem}header h1{font-family:Georgia,serif}header p,h1{margin:.25rem 0}
-h2{color:#762941;font-size:1rem;margin:1.5rem 0 .35rem}p{overflow-wrap:anywhere}
-.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.35rem 1rem;margin:1.2rem 0}
-.meta div{overflow-wrap:anywhere}.meta b{display:block}.table{overflow:auto}
-table{border-collapse:collapse;width:100%;margin-top:1rem}th,td{padding:.6rem;text-align:left;border-bottom:1px solid #ebd9df}
-th{background:#f6c4d5;color:#592538}td:first-child{overflow-wrap:anywhere}td:not(:first-child){white-space:nowrap}
-.totals{margin:1.25rem 0 0 auto;width:min(100%,21rem)}.totals div{display:flex;justify-content:space-between;gap:1rem;padding:.4rem .65rem}
-.totals div:last-child{background:#f6c4d5;font-weight:bold}.thanks{margin-top:1.5rem;color:#762941}
-@media print{body{margin:0;width:100%}tr,.totals{break-inside:avoid}*{print-color-adjust:exact}}
-</style>
-<header><h1>{{.Seller}}</h1><div>by VM Enterprises</div><p>{{.Title}} · {{.Number}}</p></header>
-<div class="meta"><div><b>Order date (IST)</b>{{.OrderDate}}</div><div><b>Payment recorded (IST)</b>{{.PaidDate}}</div>
-<div><b>Payment method</b>{{.Payment}}</div>{{if .Reference}}<div><b>Transaction reference</b>{{.Reference}}</div>{{end}}{{if .Coupon}}<div><b>Coupon</b>{{.Coupon}}</div>{{end}}</div>
-<h2>{{.AddressLabel}}</h2><p>{{.Address}}</p>
-<div class="table"><table><thead><tr><th>Item</th><th>Qty</th><th>Unit price (INR)</th><th>Total (INR)</th></tr></thead>
-<tbody>{{range .Items}}<tr><td>{{.Name}}</td><td>{{.Quantity}}</td><td>{{.UnitPrice}}</td><td>{{.Total}}</td></tr>{{end}}</tbody></table></div>
-<div class="totals">{{range .Totals}}<div><span>{{.Label}}</span><span>₹{{.Value}}</span></div>{{end}}</div>
-<p class="thanks">Thank you for shopping with {{.Seller}}.</p></html>`))
+body{margin:2rem auto;width:min(94%,54rem);font:16px system-ui;color:#302125}
+*{box-sizing:border-box}
+{{invoiceCSS}}
+@media print{body{margin:0;width:100%}tr,header,.beauty-invoice-summary{break-inside:avoid}*{print-color-adjust:exact}}
+</style></head><body>
+<article class="beauty-invoice">
+<header>
+<div class="invoice-brand"><span class="invoice-monogram" aria-hidden="true">BH</span><strong>{{.Seller}}</strong><span class="invoice-byline">by VM Enterprises</span></div>
+<div class="invoice-identity"><small>Shopping invoice</small><b>{{.Number}}</b><span class="beauty-invoice-status">{{.PaymentStatus}}</span></div>
+</header>
+<div class="beauty-invoice-content">
+<dl class="beauty-invoice-facts">
+<div><dt>Order date (IST)</dt><dd>{{.OrderDate}}</dd></div>
+<div><dt>Payment recorded (IST)</dt><dd>{{.PaidDate}}</dd></div>
+<div><dt>Payment method</dt><dd>{{.Payment}}</dd></div>
+<div><dt>Coupon applied</dt><dd>{{if .Coupon}}{{.Coupon}}{{else}}&mdash;{{end}}</dd></div>
+{{if .Reference}}<div><dt>Transaction reference</dt><dd>{{.Reference}}</dd></div>{{end}}
+</dl>
+<section class="beauty-invoice-address"><b>{{.AddressLabel}}</b><strong>{{.Customer}}{{if and .Customer .Phone}} | {{end}}{{.Phone}}</strong><span>{{.Address}}</span></section>
+<h3 class="beauty-invoice-heading">Your shopping</h3>
+<div class="beauty-invoice-items"><table><thead><tr><th>Item</th><th>Qty</th><th>MRP</th><th>Unit price</th><th>Total</th></tr></thead>
+<tbody>{{range .Items}}<tr><td>{{.Name}}</td><td>{{.Quantity}}</td><td>{{money .MRP}}</td><td>{{money .UnitPrice}}</td><td>{{money .Total}}</td></tr>{{end}}</tbody></table></div>
+{{if not .MRPTotal}}<p class="beauty-invoice-note">Savings include coupon discounts and price reductions on items with a recorded MRP.</p>{{end}}
+<div class="beauty-invoice-summary">
+<section class="beauty-invoice-comparison"><dl>
+<div><dt>MRP total</dt><dd>{{if .MRPTotal}}{{money .MRPTotal}}{{else}}Not available{{end}}</dd></div>
+<div><dt>Beauty Hub subtotal</dt><dd>{{money .StoreSubtotal}}</dd></div>
+<div><dt>{{.SavingsLabel}}</dt><dd>{{money .Savings}}</dd></div>
+</dl></section>
+<dl class="beauty-invoice-totals">{{range .Totals}}<div><dt>{{if eq .Label "Discount"}}Coupon discount{{else if eq .Label "Delivery charge"}}Delivery{{else}}{{.Label}}{{end}}</dt><dd>{{if and (eq .Label "Discount") (ne .Value "0.00")}}&minus;{{end}}{{money .Value}}</dd></div>{{end}}</dl>
+</div>
+{{if and .Savings (ne .Savings "0.00")}}<section class="beauty-invoice-savings">
+<strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14 14 2h8v8L10 22Z M18 6a1 1 0 1 1-2 0 1 1 0 1 1 2 0"/></svg>{{money .Savings}}</strong>
+<span>You saved on your shopping!</span></section>{{end}}
+<footer>Thank you for shopping with {{.Seller}}.</footer>
+</div></article></body></html>`))
 
 func newInvoice(order models.Order, payment models.Payment) invoiceDocument {
 	date := func(at time.Time) string { return at.In(reportIST).Format("02 Jan 2006, 15:04") }
