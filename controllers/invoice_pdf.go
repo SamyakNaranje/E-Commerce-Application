@@ -120,12 +120,7 @@ func invoiceRGB(value string) (string, string, error) {
 	return fmt.Sprintf("%.4f %.4f %.4f", r, g, b), foreground, nil
 }
 
-func (p *invoicePage) money(right, y, size int, font, color, amount string) {
-	if amount == "" {
-		p.text(right-6, y, size, font, color, "-")
-		return
-	}
-	negative := strings.HasPrefix(amount, "-")
+func invoiceMoneyLayout(amount string, size int) (string, int) {
 	whole, fraction, _ := strings.Cut(strings.TrimPrefix(amount, "-"), ".")
 	if len(whole) > 3 {
 		grouped := whole[len(whole)-3:]
@@ -138,13 +133,36 @@ func (p *invoicePage) money(right, y, size int, font, color, amount string) {
 	}
 	amount = whole + "." + fraction
 	width := int(float64(size) * (float64(len(amount))*0.556 - float64(strings.Count(amount, ",")+1)*0.278))
-	x := right - width - size
+	return amount, width + size
+}
+
+func (p *invoicePage) money(right, y, size int, font, color, amount string) {
+	if amount == "" {
+		p.text(right-6, y, size, font, color, "-")
+		return
+	}
+	negative := strings.HasPrefix(amount, "-")
+	amount, width := invoiceMoneyLayout(amount, size)
+	x := right - width
 	scale := float64(size) / 11
 	if negative {
 		p.text(x-size/2, y, size, font, color, "-")
 	}
 	fmt.Fprintf(p, "q %.3f 0 0 %.3f %d %d cm %s RG 1 w 1 8 m 8 8 l S 1 6 m 8 6 l S 2 8 m 7 8 7 4 2 4 c 7 0 l S Q\n", scale, scale, x, y, color)
 	p.text(x+size, y, size, font, color, amount)
+}
+
+func (p *invoicePage) savingsBanner(top int, amount string) {
+	const green = "0.031 0.38 0.169"
+	p.roundedBlock(38, top-76, 519, 76, 8, "0.341 0.675 0.439")
+	p.roundedBlock(39, top-75, 517, 74, 7, "0.906 0.98 0.922")
+	const size = 28
+	_, width := invoiceMoneyLayout(amount, size)
+	left := (595 - width - 32) / 2
+	// Draw the price tag as a vector so it prints without an icon font.
+	fmt.Fprintf(p, "q 1 0 0 1 %d %d cm %s RG 1.6 w 1 j 2 10 m 14 22 l 22 22 l 22 14 l 10 2 l h S 18 18 m 18 19.4 16 19.4 16 18 c 16 16.6 18 16.6 18 18 c S Q\n", left, top-40, green)
+	p.money(left+32+width, top-39, size, "F2", green, amount)
+	p.text(220, top-60, 12, "F1", green, "You saved on your shopping!")
 }
 
 func invoicePDF(doc invoiceDocument, palette invoicePalette) []byte {
@@ -205,30 +223,32 @@ func invoicePDF(doc invoiceDocument, palette invoicePalette) []byte {
 		}
 	}
 	shoppingHeader := func() {
+		columnText := palette.headerText
+		if rose, _, _ := invoiceRGB(defaultInvoiceHeader); palette.header == rose {
+			columnText = white
+		}
 		page.text(38, y-12, 15, "F2", invoiceRose, "Your shopping")
 		page.text(478, y-11, 9, "F1", muted, fmt.Sprintf("%d items  /  INR", len(doc.Items)))
 		y -= 25
 		page.roundedBlock(38, y-37, 519, 37, 6, palette.header)
-		page.text(50, y-22, 9, "F2", palette.headerText, "PRODUCT")
-		page.text(245, y-22, 9, "F2", palette.headerText, "QTY")
-		page.text(302, y-17, 9, "F2", palette.headerText, "MRP")
-		page.text(300, y-28, 8, "F1", palette.headerText, "/ unit")
-		page.text(373, y-17, 9, "F2", palette.headerText, "BEAUTY HUB")
-		page.text(371, y-28, 8, "F1", palette.headerText, "PRICE / unit")
-		page.text(515, y-22, 9, "F2", palette.headerText, "TOTAL")
+		page.text(50, y-23, 11, "F2", columnText, "Item")
+		page.text(245, y-23, 11, "F2", columnText, "Qty")
+		page.text(303, y-23, 11, "F2", columnText, "MRP")
+		page.text(393, y-23, 11, "F2", columnText, "Unit price")
+		page.text(519, y-23, 11, "F2", columnText, "Total")
 		y -= 37
 	}
 	startPage(true)
 	shoppingHeader()
-	for i, item := range doc.Items {
+	for _, item := range doc.Items {
 		lines := invoiceWrap(invoicePDFText(item.Name), 27)
 		height := max(35, 12*len(lines)+14)
 		if y-height < 68 {
 			startPage(false)
 			shoppingHeader()
 		}
-		if i%2 == 0 {
-			page.block(38, y-height, 519, height, soft)
+		for _, x := range []int{38, 231, 275, 355, 463, 556} {
+			page.block(x, y-height, 1, height, line)
 		}
 		page.block(38, y-height, 519, 1, line)
 		for pos, label := range lines {
@@ -240,7 +260,7 @@ func invoicePDF(doc invoiceDocument, palette invoicePalette) []byte {
 		page.money(545, y-19, 10, "F2", invoiceInk, item.Total)
 		y -= height
 	}
-	if y < 315 {
+	if y < 305 {
 		startPage(false)
 	}
 	y -= 14
@@ -249,18 +269,18 @@ func invoicePDF(doc invoiceDocument, palette invoicePalette) []byte {
 		y -= 16
 	}
 	page.roundedBlock(38, y-122, 227, 122, 8, soft)
-	page.text(51, y-19, 9, "F2", invoiceRose, "PRICE COMPARISON")
-	page.text(51, y-41, 10, "F1", invoiceInk, "MRP total")
+	page.block(51, y-80, 202, 1, line)
+	page.text(51, y-26, 10, "F1", invoiceInk, "MRP total")
 	if doc.MRPTotal == "" {
-		page.text(167, y-41, 10, "F2", muted, "Not available")
+		page.text(167, y-26, 10, "F2", muted, "Not available")
 	} else {
-		page.money(253, y-41, 10, "F2", invoiceInk, doc.MRPTotal)
+		page.money(253, y-26, 10, "F2", invoiceInk, doc.MRPTotal)
 	}
-	page.block(51, y-49, 202, 1, line)
+	page.block(51, y-40, 202, 1, line)
 	page.text(51, y-66, 10, "F1", invoiceInk, "Beauty Hub subtotal")
 	page.money(253, y-66, 10, "F2", invoiceInk, doc.StoreSubtotal)
-	page.text(51, y-89, 9, "F2", invoiceRose, doc.SavingsLabel)
-	page.money(253, y-89, 10, "F2", invoiceRose, doc.Savings)
+	page.text(51, y-105, 9, "F2", invoiceRose, doc.SavingsLabel)
+	page.money(253, y-105, 10, "F2", invoiceRose, doc.Savings)
 	for i, total := range doc.Totals {
 		if i == len(doc.Totals)-1 {
 			page.roundedBlock(281, y-122, 276, 47, 6, palette.header)
@@ -278,10 +298,7 @@ func invoicePDF(doc invoiceDocument, palette invoicePalette) []byte {
 	}
 	y -= 140
 	if doc.Savings != "0.00" {
-		page.roundedBlock(38, y-91, 519, 91, 10, palette.table)
-		page.text(245, y-21, 12, "F2", palette.tableText, "CONGRATULATIONS!")
-		page.money(345, y-55, 29, "F2", palette.tableText, doc.Savings)
-		page.text(184, y-76, 12, "F2", palette.tableText, "You saved on your shopping!")
+		page.savingsBanner(y, doc.Savings)
 	}
 	contents := make([]string, 0, len(pages))
 	for i, p := range pages {

@@ -31,11 +31,11 @@ function renderBeautyInvoice(doc, paper) {
   add('b',doc.AddressLabel,address);
   add('strong',[doc.Customer,doc.Phone].filter(Boolean).join(' | '),address);
   add('span',doc.Address,address);
-  add('h3','Your shopping',content);
+  add('h3','Your shopping',content,'beauty-invoice-heading');
   const wrapper=add('div','',content,'beauty-invoice-items');
   const table=add('table','',wrapper);
   const head=add('tr','',add('thead','',table));
-  for(const label of ['Product','Qty','MRP / unit','Beauty Hub / unit','Total'])add('th',label,head).scope='col';
+  for(const label of ['Item','Qty','MRP','Unit price','Total'])add('th',label,head).scope='col';
   const body=add('tbody','',table);
   for(const item of doc.Items||[]) {
     const row=add('tr','',body);
@@ -44,7 +44,6 @@ function renderBeautyInvoice(doc, paper) {
   if(!doc.MRPTotal)add('p','MRP was not recorded for every item. Only verified coupon savings are shown.',content,'beauty-invoice-note');
   const summary=add('div','',content,'beauty-invoice-summary');
   const comparison=add('section','',summary,'beauty-invoice-comparison');
-  add('b','Price comparison',comparison);
   const comparisons=add('dl','',comparison);
   const line=(parent,label,value)=>{
     const row=add('div','',parent);
@@ -58,8 +57,14 @@ function renderBeautyInvoice(doc, paper) {
   for(const total of doc.Totals)line(totals,total.Label,(total.Label==='Discount'&&Number(total.Value)>0?'−':'')+money(total.Value));
   if(Number(doc.Savings)>0) {
     const savings=add('section','',content,'beauty-invoice-savings');
-    add('b','Congratulations!',savings);
-    add('strong',money(doc.Savings),savings);
+    const amount=add('strong','',savings);
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    const tag=document.createElementNS(svg.namespaceURI,'path');
+    tag.setAttribute('d','M2 14 14 2h8v8L10 22Z M18 6a1 1 0 1 1-2 0 1 1 0 1 1 2 0');
+    svg.append(tag);
+    amount.append(svg,document.createTextNode(money(doc.Savings)));
     add('span','You saved on your shopping!',savings);
   }
   add('footer','Thank you for shopping with '+doc.Seller+'.',content);

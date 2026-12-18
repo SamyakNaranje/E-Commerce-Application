@@ -236,6 +236,7 @@ async function editInvoiceDesign(id) {
     download.href='/api'+path+'?'+colors;
     printable.href='/api'+path+'?format=print&'+colors;
     paper.style.setProperty('--invoice-header',header.value);
+    paper.style.setProperty('--invoice-column-text',header.value===data.header_color?'white':invoiceForeground(header.value));
     paper.style.setProperty('--invoice-header-text',invoiceForeground(header.value));
     paper.style.setProperty('--invoice-table',table.value);
     paper.style.setProperty('--invoice-table-text',table.value===data.table_color?'#762941':invoiceForeground(table.value));
