@@ -447,7 +447,7 @@ footer p { color: var(--muted); margin: 0; }
   #top, #shop, #collections, #delivery, #shop-heading { scroll-margin-top: 12rem; }
 }
 </style>
-  <link rel="stylesheet" href="/assets/motion.css?v=razorpay-success">
+  <link rel="stylesheet" href="/assets/motion.css?v=upi-checkout-v2">
   
   
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/catalog/catalog-14545b9fd23e2fad.png">
@@ -639,12 +639,22 @@ footer p { color: var(--muted); margin: 0; }
     <div id="bag-view">
       <p id="empty-bag">Your cart is empty. Explore the collection to add something you like.</p>
       <ul class="bag-items" id="bag-items" aria-label="Items in your cart"></ul>
-      <div id="bag-summary" hidden>
+      <div id="cart-extras" hidden>
+        <div id="quick-adds"></div>
+        <details class="bill-fold">
+          <summary>Bill summary <span id="bill-count"></span></summary>
         <dl class="totals">
           <div><dt>Subtotal</dt><dd id="subtotal"></dd></div>
           <div><dt>Delivery</dt><dd>Calculated at checkout</dd></div>
         </dl>
-        <button type="button" id="start-checkout" class="button full">Continue to checkout</button>
+        </details>
+      </div>
+      <div id="bag-summary" hidden>
+        <div id="cart-saving" hidden></div>
+        <div class="cart-paybar">
+          <div><small>Est. total</small><strong id="cart-estimate"></strong></div>
+          <button type="button" id="start-checkout" class="button">Checkout &nbsp; →</button>
+        </div>
       </div>
     </div>
     <div id="checkout-choice" hidden>
@@ -701,7 +711,7 @@ footer p { color: var(--muted); margin: 0; }
         </fieldset>
       </div>
       <div id="checkout-payment" hidden>
-        <p id="fulfillment-summary"></p>
+        <div class="delivery-recap"><p id="fulfillment-summary"></p><button type="button" id="change-delivery">Change</button></div>
         <p id="guest-mobile-verified" role="status" hidden></p>
         <section class="checkout-offers" id="checkout-offers" aria-labelledby="checkout-offers-title" hidden>
           <h3 id="checkout-offers-title">Eligible coupons</h3>
@@ -721,10 +731,16 @@ footer p { color: var(--muted); margin: 0; }
           <div><dt>Delivery</dt><dd id="delivery-fee"></dd></div>
           <div class="total"><dt>Total</dt><dd id="checkout-total"></dd></div>
         </dl>
-        <fieldset class="payment-options">
+        <fieldset class="payment-options pay-choices">
           <legend>Payment method</legend>
-          <label><input type="radio" name="paymentMethod" value="cash"> <span id="cash-label">Cash on delivery</span></label>
-          <label><input type="radio" name="paymentMethod" value="upi" checked> <span id="upi-label">UPI QR</span></label>
+          <div class="upi-choice">
+            <label><input type="radio" name="paymentMethod" value="upi" checked><span id="upi-label">UPI</span><strong id="upi-price"></strong></label>
+            <div class="scan-choice">
+              <button type="button" id="reveal-upi"><span>Show QR</span></button>
+              <div><strong>Scan with any UPI app</strong><p>Google Pay · PhonePe · Paytm</p><small id="upi-provider"></small></div>
+            </div>
+          </div>
+          <label class="cash-choice"><input type="radio" name="paymentMethod" value="cash"><span id="cash-label">Cash on delivery</span><strong id="cash-price"></strong></label>
         </fieldset>
         <p id="upi-unavailable" hidden>UPI is currently unavailable. You can pay with cash.</p>
       </div>
@@ -775,9 +791,9 @@ footer p { color: var(--muted); margin: 0; }
   </dialog>
   <p class="toast" id="shop-status" role="status" aria-atomic="true"></p>
 <script src="/assets/qrcode.js" defer></script>
-<script src="/assets/upi-payment.js?v=payment-finalization" defer></script>
+<script src="/assets/upi-payment.js?v=upi-checkout-v2" defer></script>
 <script src="/assets/session.js?v=security-20261213" defer></script>
 <script src="/assets/order-push.js" defer></script>
 <script src="/assets/invoice-view.js" defer></script>
-<script src="/assets/storefront.js?v=payment-finalization" defer></script>
+<script src="/assets/storefront.js?v=upi-checkout-v2" defer></script>
 </body></html>

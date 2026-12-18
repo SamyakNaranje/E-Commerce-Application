@@ -119,6 +119,7 @@ func main() {
 	jobContext, stopJobs := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stopJobs()
 	go controllers.RunUPIExpiry(jobContext, db)
+	go controllers.RunLateRefunds(jobContext, db)
 	go (services.Auth{DB: db}).RunSessionCleanup(jobContext)
 	go (services.WebPush{DB: db}).Run(jobContext)
 	go (services.OrderEventSMS{DB: db}).Run(jobContext)

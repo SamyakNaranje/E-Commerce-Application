@@ -119,7 +119,10 @@ func (h GuestOrders) Place(c *gin.Context) {
 			return errGuestCheckoutOTP
 		}
 		if guest.OrderID != nil {
-			return tx.First(&order, *guest.OrderID).Error
+			if err := tx.First(&order, *guest.OrderID).Error; err != nil {
+				return err
+			}
+			return loadCheckoutMethod(tx, &order)
 		}
 		if guest.CheckoutVerifiedUntil == nil || !time.Now().Before(*guest.CheckoutVerifiedUntil) {
 			return errGuestCheckoutOTP
@@ -167,7 +170,7 @@ func (h GuestOrders) Place(c *gin.Context) {
 	// Retried requests can recover the original receipt. Payment access still expires
 	// relative to the original order placement.
 	setGuestCookie(c, "payment", order.ID, order.CreatedAt.Add(guestAccessDuration))
-	result := gin.H{"id": order.ID, "TotalPaise": order.TotalPaise, "Fulfillment": order.Fulfillment, "Status": order.Status}
+	result := gin.H{"id": order.ID, "TotalPaise": order.TotalPaise, "Fulfillment": order.Fulfillment, "Status": order.Status, "payment_method": order.CheckoutMethod}
 	if doc, err := invoiceForOrder(h.DB.WithContext(c.Request.Context()), order); err == nil {
 		result["invoice"] = doc
 	}

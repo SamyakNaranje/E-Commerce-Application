@@ -70,7 +70,7 @@ func (h Payments) RazorpayStart(c *gin.Context) {
 		if !upiOrderPayable(order.Status) || payment.Status != "pending" || payment.AmountPaise <= 0 {
 			return errPaymentState
 		}
-		deadline := payment.UpdatedAt.Add(upiHoldDuration)
+		deadline := payment.CreatedAt.Add(upiHoldDuration)
 		if !time.Now().Before(deadline) {
 			return errUPIWindowExpired
 		}
@@ -158,6 +158,14 @@ func (h Payments) settleRazorpay(ctx context.Context, localOrderID uint64, provi
 		if provider.Status != "captured" || !provider.Captured {
 			return nil
 		}
+		// The expiry worker runs once a minute. Close overdue holds under the same locks.
+		if upiOrderPayable(order.Status) && (payment.Status == "pending" || payment.Status == "submitted") && !time.Now().Before(payment.CreatedAt.Add(upiHoldDuration)) {
+			if err := releaseUPIReservation(tx, order, payment); err != nil {
+				return err
+			}
+			order.Status = models.OrderPaymentExpired
+			payment.Status = "cancelled"
+		}
 		expired := order.Status == "cancelled" || order.Status == models.OrderPaymentExpired
 		if !(upiOrderPayable(order.Status) && (payment.Status == "pending" || payment.Status == "submitted")) && !(expired && payment.Status == "cancelled") {
 			return errPaymentState
@@ -173,7 +181,12 @@ func (h Payments) settleRazorpay(ctx context.Context, localOrderID uint64, provi
 		if err := saveUPITransaction(tx, payment.ID, reference, services.RazorpayGateway, upiPayerDetails{}); err != nil {
 			return err
 		}
-		if err := tx.Model(&payment).Updates(map[string]any{"reference": reference, "status": "paid", "razorpay_payment_id": provider.ID}).Error; err != nil {
+		updates := map[string]any{"reference": reference, "status": "paid", "razorpay_payment_id": provider.ID}
+		if expired {
+			updates["refund_status"] = "queued"
+			updates["refund_next_at"] = time.Now().UTC()
+		}
+		if err := tx.Model(&payment).Updates(updates).Error; err != nil {
 			return err
 		}
 		status = "paid"
@@ -181,7 +194,7 @@ func (h Payments) settleRazorpay(ctx context.Context, localOrderID uint64, provi
 			if err := tx.Create(&models.AuditLog{Action: "razorpay_late_capture", Resource: fmt.Sprintf("order:%d payment:%s", order.ID, provider.ID)}).Error; err != nil {
 				return err
 			}
-			return notifyCustomer(tx, order, fmt.Sprintf("Payment received after checkout #%d closed. Please contact Beauty Hub for refund review.", order.ID))
+			return notifyCustomer(tx, order, fmt.Sprintf("Payment received after checkout #%d closed. A full refund has been queued.", order.ID))
 		}
 		return finalizePaidUPIOrder(tx, order, true)
 	})

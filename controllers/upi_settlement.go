@@ -254,7 +254,7 @@ func (h Payments) UPIEvent(c *gin.Context) {
 }
 
 // RunUPIExpiry releases abandoned, unsubmitted UPI reservations. Submitted
-// payments stay available for settlement or manual review.
+// manual references stay available for shop review.
 func RunUPIExpiry(ctx context.Context, db *gorm.DB) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
@@ -277,7 +277,7 @@ func expireUPIOrders(ctx context.Context, db *gorm.DB) error {
 	var ids []uint64
 	if err := db.WithContext(ctx).Model(&models.Payment{}).
 		Joins("JOIN orders ON orders.id=payments.order_id").
-		Where("payments.method=? AND payments.status=? AND payments.updated_at <= ? AND orders.status IN ?", "upi", "pending", cutoff, []string{"pending", models.OrderAwaitingPayment}).
+		Where("payments.method=? AND ((payments.gateway=? AND payments.status IN ? AND payments.created_at <= ?) OR (COALESCE(payments.gateway,'')<>? AND payments.status=? AND payments.updated_at <= ?)) AND orders.status IN ?", "upi", services.RazorpayGateway, []string{"pending", "submitted"}, cutoff, services.RazorpayGateway, "pending", cutoff, []string{"pending", models.OrderAwaitingPayment}).
 		Order("payments.updated_at ASC, payments.id ASC").Limit(100).Pluck("payments.order_id", &ids).Error; err != nil {
 		return err
 	}
@@ -295,39 +295,48 @@ func expireUPIOrders(ctx context.Context, db *gorm.DB) error {
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", id).First(&payment).Error; err != nil {
 				return err
 			}
-			if (order.Status != "pending" && order.Status != models.OrderAwaitingPayment) || payment.Method != "upi" || payment.Status != "pending" || payment.UpdatedAt.After(cutoff) {
+			expired := payment.Status == "pending" && !payment.UpdatedAt.After(cutoff)
+			if payment.Gateway == services.RazorpayGateway {
+				expired = (payment.Status == "pending" || payment.Status == "submitted") && !payment.CreatedAt.After(cutoff)
+			}
+			if !upiOrderPayable(order.Status) || payment.Method != "upi" || !expired {
 				return nil
 			}
-			var items []models.OrderItem
-			if err := tx.Where("order_id = ?", id).Order("product_id ASC").Find(&items).Error; err != nil {
-				return err
-			}
-			for _, item := range items {
-				if _, err := services.AdjustTx(tx, item.ProductID, item.Quantity, "UPI reservation expired"); err != nil {
-					return err
-				}
-			}
-			if err := tx.Model(&payment).Update("status", "cancelled").Error; err != nil {
-				return err
-			}
-			next := "cancelled"
-			previous := order.Status
-			message := fmt.Sprintf("Order #%d was cancelled because the UPI payment window expired.", order.ID)
-			if order.Status == models.OrderAwaitingPayment {
-				next = models.OrderPaymentExpired
-				message = fmt.Sprintf("Checkout #%d expired before payment. No order was placed.", order.ID)
-			}
-			if err := tx.Model(&order).Update("status", next).Error; err != nil {
-				return err
-			}
-			if err := tx.Create(&models.OrderEvent{OrderID: id, FromStatus: previous, ToStatus: next}).Error; err != nil {
-				return err
-			}
-			return notifyCustomer(tx, order, message)
+			return releaseUPIReservation(tx, order, payment)
 		})
 		if firstError == nil && err != nil {
 			firstError = err
 		}
 	}
 	return firstError
+}
+
+func releaseUPIReservation(tx *gorm.DB, order models.Order, payment models.Payment) error {
+	id := order.ID
+	var items []models.OrderItem
+	if err := tx.Where("order_id = ?", id).Order("product_id ASC").Find(&items).Error; err != nil {
+		return err
+	}
+	for _, item := range items {
+		if _, err := services.AdjustTx(tx, item.ProductID, item.Quantity, "UPI reservation expired"); err != nil {
+			return err
+		}
+	}
+	if err := tx.Model(&payment).Update("status", "cancelled").Error; err != nil {
+		return err
+	}
+	next := "cancelled"
+	previous := order.Status
+	message := fmt.Sprintf("Order #%d was cancelled because the UPI payment window expired.", order.ID)
+	if order.Status == models.OrderAwaitingPayment {
+		next = models.OrderPaymentExpired
+		message = fmt.Sprintf("Checkout #%d expired before payment. No order was placed.", order.ID)
+	}
+	if err := tx.Model(&order).Update("status", next).Error; err != nil {
+		return err
+	}
+	if err := tx.Create(&models.OrderEvent{OrderID: id, FromStatus: previous, ToStatus: next}).Error; err != nil {
+		return err
+	}
+	return notifyCustomer(tx, order, message)
 }

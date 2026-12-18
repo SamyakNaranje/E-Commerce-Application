@@ -49,6 +49,9 @@ func(h Dashboard) Summary(c *gin.Context){
  var gross,refund int64
  if e:=db.Model(&models.Payment{}).Where("status = ?","paid").Select("COALESCE(SUM(amount_paise),0)").Scan(&gross).Error;e!=nil{catalogError(c,e);return}
  if e:=db.Model(&models.Refund{}).Where("status = ?","completed").Select("COALESCE(SUM(amount_paise),0)").Scan(&refund).Error;e!=nil{catalogError(c,e);return}
+ var lateRefunds int64
+ if e:=db.Model(&models.Payment{}).Where("refund_status = ?","processed").Select("COALESCE(SUM(amount_paise),0)").Scan(&lateRefunds).Error;e!=nil{catalogError(c,e);return}
+ refund+=lateRefunds
  out["gross_paid_paise"]=gross;out["completed_refunds_paise"]=refund;out["net_receipts_paise"]=gross-refund
  c.JSON(200,out)
 }

@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,6 +70,9 @@ func requestRazorpay(ctx context.Context, method, path string, payload any, resu
 	req.SetBasicAuth(RazorpayPublicKey(), os.Getenv("RAZORPAY_KEY_SECRET"))
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+		if refund, ok := payload.(refundRequest); ok {
+			req.Header.Set("X-Refund-Idempotency", refund.Receipt)
+		}
 	}
 	response, err := razorpayHTTP.Do(req)
 	if err != nil {
@@ -129,4 +133,47 @@ func FetchRazorpayOrderPayments(ctx context.Context, id string) ([]RazorpayPayme
 	}
 	err := requestRazorpay(ctx, http.MethodGet, "/orders/"+id+"/payments", nil, &list)
 	return list.Items, err
+}
+
+type refundRequest struct {
+	Amount  int64  `json:"amount"`
+	Receipt string `json:"receipt"`
+}
+
+type RazorpayRefund struct {
+	ID        string `json:"id"`
+	PaymentID string `json:"payment_id"`
+	Amount    int64  `json:"amount"`
+	Currency  string `json:"currency"`
+	Status    string `json:"status"`
+}
+
+var refundIDPattern = regexp.MustCompile("^rfnd_[A-Za-z0-9]{1,64}$")
+
+// Reuse the same receipt and request body even after a lost API response.
+func SyncLateRefund(ctx context.Context, paymentID, refundID string, amount int64) (RazorpayRefund, error) {
+	var result RazorpayRefund
+	if !ValidRazorpayPaymentID(paymentID) || amount <= 0 || (refundID != "" && !refundIDPattern.MatchString(refundID)) {
+		return result, errors.New("invalid refund identifiers or amount")
+	}
+	var err error
+	if refundID == "" {
+		digest := sha256.Sum256([]byte(paymentID))
+		payload := refundRequest{Amount: amount, Receipt: fmt.Sprintf("bh-%x", digest[:16])}
+		err = requestRazorpay(ctx, http.MethodPost, "/payments/"+paymentID+"/refund", payload, &result)
+	} else {
+		err = requestRazorpay(ctx, http.MethodGet, "/refunds/"+refundID, nil, &result)
+	}
+	if err != nil {
+		return result, err
+	}
+	if !refundIDPattern.MatchString(result.ID) || (refundID != "" && result.ID != refundID) || result.PaymentID != paymentID || result.Amount != amount || result.Currency != "INR" {
+		return result, errors.New("refund does not match captured payment")
+	}
+	switch result.Status {
+	case "pending", "processed", "failed":
+		return result, nil
+	default:
+		return result, errors.New("unknown refund status")
+	}
 }

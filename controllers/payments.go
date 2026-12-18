@@ -60,7 +60,7 @@ func (h Payments) Details(c *gin.Context) {
 	if p.Gateway == services.RazorpayGateway {
 		out["razorpay_order_started"] = p.RazorpayOrderID != nil
 		if p.Status == "pending" && upiOrderPayable(order.Status) && p.AmountPaise > 0 {
-			payBy := p.UpdatedAt.Add(upiHoldDuration)
+			payBy := p.CreatedAt.Add(upiHoldDuration)
 			out["pay_by"] = payBy
 			if !time.Now().Before(payBy) {
 				out["payment_message"] = errUPIWindowExpired.Error()

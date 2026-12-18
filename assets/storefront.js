@@ -482,6 +482,36 @@ async function sync(){
   cart=(await api('/cart')).items;
   renderCart();
 }
+function renderCartExtras(count) {
+  $('cart-extras').hidden=!count;
+  const extras=$('quick-adds');
+  extras.replaceChildren();
+  if(!count)return;
+  $('cart-estimate').textContent=money(subtotalPaise());
+  $('bill-count').textContent=count+(count===1?' item':' items');
+  const savings=cart.reduce((sum,row)=>sum+Math.max(0,(row.product.mrp_paise||0)*row.quantity-row.subtotal_paise),0);
+  $('cart-saving').hidden=!savings;
+  $('cart-saving').textContent='You save '+money(savings)+' on this order';
+  const inCart=new Set(cart.map(row=>row.product.id));
+  const suggested=items.filter(product=>product.available && !inCart.has(product.id)).slice(0,6);
+  if(!suggested.length)return;
+  node('h3','Last minute additions',extras);
+  const strip=node('div','',extras);
+  strip.className='addition-strip';
+  for(const product of suggested) {
+    const card=node('article','',strip);
+    photo(card,product);
+    node('span',product.name,card);
+    node('strong',money(product.price_paise),card);
+    const plus=button('+',async()=>{
+      plus.disabled=true;
+      try {await add(product.id,product);}
+      finally {plus.disabled=false;}
+    },card);
+    plus.setAttribute('aria-label','Add '+product.name+' to cart');
+  }
+}
+
 function renderCart() {
   const count=cart.reduce((n,row)=>n+row.quantity,0);
   $('bag-count').textContent=count;
@@ -490,6 +520,7 @@ function renderCart() {
   document.body.classList.toggle('has-cart',!!count);
   $('empty-bag').hidden=!!count;
   $('bag-summary').hidden=!count;
+  renderCartExtras(count);
   $('subtotal').textContent=money(subtotalPaise());
   const list=$('bag-items');
   const focused=list.contains(document.activeElement) ? document.activeElement.dataset.cartAction : '';
@@ -658,6 +689,17 @@ function step(id,title) {
   updateProgress(id==='checkout'?checkoutStage:id==='confirmation'?'confirmation':'cart');
   bag.scrollTop=0;
 }
+$('reveal-upi').onclick=()=>checkout.requestSubmit($('place-order'));
+function updatePaymentButton() {
+  if(checkoutStage==='delivery'){
+    $('place-order').textContent='Continue to payment';
+    return;
+  }
+  const upi=checkout.elements.paymentMethod.value==='upi';
+  $('place-order').textContent=upi?'Pay '+$('checkout-total').textContent+' via UPI':'Place order';
+  $('reveal-upi').disabled=!upi || $('place-order').disabled;
+}
+
 function checkoutStep(stage) {
   checkoutStage=stage;
   if(stage==='payment' && !guestCheckout)void loadAvailableCoupons();
@@ -665,8 +707,8 @@ function checkoutStep(stage) {
   $('checkout-delivery').hidden=stage!=='delivery';
   $('checkout-payment').hidden=stage!=='payment';
   $('checkout-error').textContent='';
-  $('place-order').textContent=stage==='delivery'?'Continue to payment':checkout.elements.paymentMethod.value==='upi'?'Pay and place order':'Place order';
   if(stage==='delivery')$('place-order').disabled=false;
+  updatePaymentButton();
   $('guest-mobile-verified').hidden=stage!=='payment' || !guestCheckout || !guestVerification?.verified;
   step('checkout',stage==='delivery'?'Delivery details':'Payment');
   if(bag.open) $('bag-title').focus({preventScroll:true});
@@ -818,6 +860,7 @@ $('guest-checkout').onclick=()=>run(async()=>{
     choice.disabled=false;
   }
 });
+$('change-delivery').onclick=()=>checkoutBack.click();
 checkoutBack.onclick=()=>{
   if(!checkout.hidden && checkoutStage==='payment') {
     checkoutStep('delivery');
@@ -854,11 +897,12 @@ function updateCheckoutTotals() {
   const total=checkoutDeliveryCharge===null ? null : subtotal-discount+checkoutDeliveryCharge;
   $('checkout-total').textContent=total===null?'Calculated at checkout':money(total);
   const upi=checkout.querySelector('[name=paymentMethod][value=upi]');
-  $('upi-label').textContent=razorpayAvailable?'UPI (Razorpay)':'UPI QR';
+  $('upi-price').textContent=$('cash-price').textContent=total===null?'':money(total);
+  $('upi-provider').textContent=razorpayAvailable?'Secure checkout by Razorpay':'Enter your UTR after payment';
   upi.disabled=!upiAvailable || total===0;
   $('upi-unavailable').hidden=upiAvailable || total===0;
   if(upi.disabled) checkout.elements.paymentMethod.value='cash';
-  if(checkoutStage==='payment')$('place-order').textContent=checkout.elements.paymentMethod.value==='upi'?'Pay and place order':'Place order';
+  if(checkoutStage==='payment')updatePaymentButton();
   $('cash-label').textContent=total===0?'No payment due':selectedFulfillment()==='pickup'?'Cash at pickup':'Cash on delivery';
 }
 
@@ -1192,6 +1236,7 @@ function finishGuestVerification(state) {
   state.verified=true;
   showVerifiedMobile();
   $('place-order').disabled=false;
+  updatePaymentButton();
   if(guestOTPDialog.open)guestOTPDialog.close();
 }
 
@@ -1292,13 +1337,13 @@ $('guest-otp-form').onsubmit=async event=>{
 
 let suspendedCheckoutClose=0;
 let razorpayBagSuspended=false;
-async function showOrderPayment(order) {
+async function showOrderPayment(order,autoOpen) {
   const box=node('div','',$('confirmation'));
   box.id='live-payment';
   $('order-message').after(box);
   const path=(guestCheckout?'/guest':'')+'/orders/'+order.id+'/payment';
   const lifecycle={
-    autoOpen:true,
+    autoOpen,
     beforeOpen:()=>{
       if(bag.open){razorpayBagSuspended=true;suspendedCheckoutClose++;bag.close();}
     },
@@ -1308,7 +1353,7 @@ async function showOrderPayment(order) {
     onPaid:details=>{
       const cancelled=['cancelled','payment_expired'].includes(details.order_status);
       $('order-message').textContent=cancelled
-        ? 'Payment received for expired checkout #'+order.id+'. Please contact Beauty Hub for refund review.'
+        ? 'Payment received for expired checkout #'+order.id+'. No order was placed.'
         : 'Your Beauty Hub order #'+order.id+' has been successfully placed.\n'+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
       if(details.invoice){
         const preview=$('checkout-order-invoice');
@@ -1353,13 +1398,14 @@ $('order-push-opt-in').addEventListener('change',async event=>{
 });
 
 checkout.addEventListener('change',event=>{
-  if(event.target.name==='paymentMethod' && checkoutStage==='payment')$('place-order').textContent=checkout.elements.paymentMethod.value==='upi'?'Pay and place order':'Place order';
+  if(event.target.name==='paymentMethod')updatePaymentButton();
 });
 checkout.onsubmit=async event=>{
   event.preventDefault();
   const submit=$('place-order');
   if(placed || submit.disabled) return;
   submit.disabled=true;
+  $('reveal-upi').disabled=true;
   checkoutBack.disabled=true;
   const error=$('checkout-error');
   error.textContent='';
@@ -1397,25 +1443,32 @@ checkout.onsubmit=async event=>{
     }
     placed=true;
     key=null;
-    const awaitsPayment=method==='upi' && order.TotalPaise>0;
-    $('checkout-thanks').hidden=awaitsPayment;
-    step('confirmation',awaitsPayment?'Complete payment':'Order placed');
+    const closed=['cancelled','payment_expired'].includes(order.Status);
+    const savedMethod=order.payment_method || (['awaiting_payment','payment_expired'].includes(order.Status)?'upi':method);
+    const switched=savedMethod!==method && order.TotalPaise>0;
+    const awaitsPayment=savedMethod==='upi' && order.TotalPaise>0 && !closed;
+    const resumed=switched?'Your earlier checkout used '+(savedMethod==='upi'?'UPI':'cash')+'. ':'';
+    $('checkout-thanks').hidden=closed || awaitsPayment;
+    step('confirmation',closed?'Checkout closed':awaitsPayment?'Complete payment':'Order placed');
     $('order-push-option').hidden=true;
     if(!guestCheckout)void updateOrderPushOption();
-    $('order-message').textContent=(awaitsPayment?'Checkout #'+order.id+' · Awaiting verified payment':'Hey '+contact.recipient.trim().split(/\s+/)[0]+', your Beauty Hub order #'+order.id+' has been placed.')+'\n'+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
+    let confirmation='Your Beauty Hub order #'+order.id+' has been placed.';
+    if(closed)confirmation='Checkout #'+order.id+' has closed.';
+    else if(awaitsPayment)confirmation='UPI checkout #'+order.id;
+    $('order-message').textContent=resumed+confirmation+'\n'+money(order.TotalPaise)+(order.Fulfillment==='pickup'?' · Shop pickup':' · Home delivery');
     const invoicePreview=$('checkout-order-invoice');
     invoicePreview.replaceChildren();
-    invoicePreview.hidden=awaitsPayment||!order.invoice;
-    if(!awaitsPayment&&order.invoice)renderBeautyInvoice(order.invoice,invoicePreview);
+    invoicePreview.hidden=closed||awaitsPayment||!order.invoice;
+    if(!closed&&!awaitsPayment&&order.invoice)renderBeautyInvoice(order.invoice,invoicePreview);
     const handoverNote=$('guest-handover-sms-note');
-    handoverNote.hidden=awaitsPayment || !guestCheckout || order.Fulfillment!=='delivery';
+    handoverNote.hidden=closed || awaitsPayment || !guestCheckout || order.Fulfillment!=='delivery';
     handoverNote.textContent=$('guest-sms-note').hidden
       ? 'You’ll receive your Delivery OTP when the delivery executive requests it at handover.'
       : 'SMS is temporarily unavailable. Keep your order number and contact Beauty Hub for updates.';
     $('whatsapp-order').href=guestCheckout?'/login?view=track-order&order='+order.id:'/account?view=orders';
     $('whatsapp-order').textContent=guestCheckout?(awaitsPayment?'Resume payment with mobile number':'Track order with mobile number'):'My orders';
     $('whatsapp-order').removeAttribute('target');
-    if(awaitsPayment)await showOrderPayment(order);
+    if(awaitsPayment || (closed && savedMethod==='upi'))await showOrderPayment(order,!switched && !closed);
     await sync();
   } catch (failure) {
     if(failure.code==='guest_otp_required' && guestCheckout && guestVerification) {
@@ -1437,6 +1490,7 @@ checkout.onsubmit=async event=>{
   } finally {
     submit.disabled=guestCheckout && checkoutStage==='payment' && !guestVerification?.verified && !placed;
     checkoutBack.disabled=false;
+    updatePaymentButton();
   }
 };
 function isCartBackdrop(event) {

@@ -86,7 +86,7 @@ func (h Checkout) Place(c *gin.Context){
  var u models.User
  if e:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).First(&u,uid).Error;e!=nil{return e}
  e:=tx.Where("user_id = ? AND checkout_key = ?",uid,in.Key).First(&order).Error
- if e==nil{return nil};if !errors.Is(e,gorm.ErrRecordNotFound){return e}
+ if e==nil{return loadCheckoutMethod(tx,&order)};if !errors.Is(e,gorm.ErrRecordNotFound){return e}
  err := placeOrder(tx, in, u, &order, false)
  placed = err == nil
  return err
@@ -100,6 +100,13 @@ func (h Checkout) Place(c *gin.Context){
  invoice,err:=invoiceForOrder(h.DB.WithContext(c.Request.Context()),order)
  if err!=nil {c.JSON(200,order);return}
  c.JSON(200,struct{models.Order; Invoice invoiceDocument `json:"invoice"`}{order,invoice})
+}
+
+func loadCheckoutMethod(tx *gorm.DB, order *models.Order) error {
+ var payment models.Payment
+ if err:=tx.Select("method").Where("order_id = ?",order.ID).Take(&payment).Error;err!=nil{return err}
+ order.CheckoutMethod=payment.Method
+ return nil
 }
 
 func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Order, guest bool) error {
@@ -165,7 +172,7 @@ func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Orde
  if in.Method=="upi" && services.RazorpayConfigured(){gateway=services.RazorpayGateway}
  orderStatus:="pending"
  if in.Method=="upi" {orderStatus=models.OrderAwaitingPayment}
- *order=models.Order{UserID:uid,CheckoutKey:in.Key,Status:orderStatus,TotalPaise:total,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address,DeliveryPhone:deliveryPhone,ContactName:contactName}
+ *order=models.Order{UserID:uid,CheckoutKey:in.Key,CheckoutMethod:in.Method,Status:orderStatus,TotalPaise:total,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address,DeliveryPhone:deliveryPhone,ContactName:contactName}
  if guest && in.Fulfillment=="delivery" {
   order.DeliveryLatitude=in.Latitude
   order.DeliveryLongitude=in.Longitude

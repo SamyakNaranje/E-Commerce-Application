@@ -105,6 +105,7 @@ const OrderPaymentExpired = "payment_expired"
 type Order struct {
  Base
  UserID uint64 `gorm:"not null;index;uniqueIndex:checkout_user_key"`
+ CheckoutMethod string `gorm:"-" json:"payment_method,omitempty"`
  CheckoutKey string `gorm:"size:100;not null;uniqueIndex:checkout_user_key" json:"-"`
  SubtotalPaise int64
  DiscountPaise int64
@@ -156,6 +157,9 @@ type Payment struct {
  Reference string
  Gateway string `gorm:"size:16;not null;default:''" json:"gateway,omitempty"`
  RazorpayOrderID *string `gorm:"size:80;uniqueIndex" json:"razorpay_order_id,omitempty"`
+ RefundStatus string `gorm:"size:16;default:null" json:"refund_status,omitempty"`
+ RazorpayRefundID string `gorm:"size:80;default:null;uniqueIndex" json:"razorpay_refund_id,omitempty"`
+ RefundNextAt *time.Time `gorm:"default:null;index" json:"-"`
  RazorpayPaymentID *string `gorm:"size:80;uniqueIndex" json:"razorpay_payment_id,omitempty"`
  UPITransaction *UPITransaction `gorm:"foreignKey:PaymentID" json:"upi_transaction,omitempty"`
 }
