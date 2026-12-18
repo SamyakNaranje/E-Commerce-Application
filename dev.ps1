@@ -64,7 +64,7 @@ try {
                 }
                 $binary = $next
                 Publish-Revision
-                $server = Start-Process -FilePath $binary -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
+                $server = Start-Process -FilePath $binary -ArgumentList '-no-reload' -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
                 $protocol = Get-Protocol
                 if ($Lan) {
                     Write-Host "Serving ${protocol}://127.0.0.1:$Port/ with live reload"
@@ -80,7 +80,10 @@ try {
                 } else {
                     Write-Host "Serving $([UriBuilder]::new($protocol, $BindAddress, $Port).Uri.AbsoluteUri) with live reload"
                 }
-            } else { Write-Warning 'Build failed. Save a Go file to retry.' }
+            } else {
+                Write-Warning 'Build failed. Save a Go file to retry. The previous server is still available if it was running.'
+                if ($web -ne $lastWeb -and $server -and !$server.HasExited) { Publish-Revision }
+            }
         } elseif ($web -ne $lastWeb -and $server) {
             Publish-Revision
         }

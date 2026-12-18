@@ -2,7 +2,7 @@
 
 ## Local development on Windows
 
-From the project folder, run `powershell -ExecutionPolicy Bypass -File .\dev.ps1` and open the URL printed by the launcher. Saving a view or asset refreshes the open shop and account pages. Saving Go source, module files or `.env` rebuilds and restarts the local server. The launcher applies MySQL migrations before replacing the running build. Build or migration errors leave the previous server running. Beauty Hub listens on port 4200. Use Ctrl+C to stop the development server.
+From the project folder, run `go run . -dev` and open the URL printed by the launcher. Set `APP_ENV=development` in your local `.env` to enable live reload automatically with `go run .` on Windows. You can also start the same launcher directly using `powershell -ExecutionPolicy Bypass -File .\dev.ps1`. Saving a view or asset refreshes the open shop and account pages. Saving Go source, module files or `.env` rebuilds and restarts the local server. The launcher applies MySQL migrations before replacing the running build. Build or migration errors leave the previous server running. Beauty Hub listens on port 4200. Use Ctrl+C to stop the development server, or run `go run . -no-reload` to start a single server without file watching. Production startup is unaffected.
 
 For mobile use, stop previous Beauty Hub instances and run `powershell -ExecutionPolicy Bypass -File .\dev.ps1 -Lan`. Open the LAN URL printed for the computer's Wi-Fi adapter from a phone on the same network. Windows Firewall must permit inbound access to the selected port on that network. Both devices use the same live-reloading server. Browser location requires HTTPS on the LAN. Customers can still enter their address without coordinates.
 

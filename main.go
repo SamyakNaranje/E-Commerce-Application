@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
+	"runtime"
 	"strings"
 	"time"
 
@@ -26,7 +28,21 @@ import (
 
 func main() {
 	migrate := flag.Bool("migrate", false, "create or update the MySQL schema and exit")
+	dev := flag.Bool("dev", false, "run the Windows development launcher with live reload")
+	noReload := flag.Bool("no-reload", false, "run the server without the development launcher")
 	flag.Parse()
+	if !*migrate && !*noReload && os.Getenv("SHOP_DEV_STAMP") == "" {
+		mode, bind := developmentSettings()
+		if *dev || (runtime.GOOS == "windows" && mode == "development") {
+			if mode == "production" || runtime.GOOS != "windows" {
+				log.Fatal("live reload requires a Windows development environment")
+			}
+			if err := runDevelopmentLauncher(bind); err != nil {
+				log.Fatal(err)
+			}
+			return
+		}
+	}
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Fatal("unable to load .env configuration")
 	}
@@ -133,4 +149,31 @@ func main() {
 		log.Fatal(err)
 	}
 	<-shutdownDone
+}
+
+// Read only the launcher settings before loading .env so each rebuilt child
+// reads the latest configuration rather than inheriting stale values.
+func developmentSettings() (mode, bind string) {
+	settings, _ := godotenv.Read()
+	mode, ok := os.LookupEnv("APP_ENV")
+	if !ok {
+		mode = settings["APP_ENV"]
+	}
+	bind, ok = os.LookupEnv("BIND_ADDRESS")
+	if !ok {
+		bind = settings["BIND_ADDRESS"]
+	}
+	return mode, bind
+}
+
+func runDevelopmentLauncher(bind string) error {
+	args := []string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "dev.ps1"}
+	if bind == "0.0.0.0" {
+		args = append(args, "-Lan")
+	} else if bind != "" {
+		args = append(args, "-BindAddress", bind)
+	}
+	cmd := exec.Command("powershell.exe", args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
 }
