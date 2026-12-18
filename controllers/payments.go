@@ -34,6 +34,7 @@ var errPaymentState = errors.New("invalid payment state")
 var errUPIWindowExpired = errors.New("The UPI payment window has expired. Check My Orders for the latest status.")
 
 func (h Payments) Details(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	var order models.Order
 	if err := h.DB.Where("id = ? AND user_id = ?", c.Param("id"), shoppingUser(c)).First(&order).Error; err != nil {
 		paymentError(c, err)
@@ -101,6 +102,8 @@ func (h Payments) Reference(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "invalid reference"})
 		return
 	}
+	reference := paymentReference(in.Reference)
+	status := "submitted"
 	err := h.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		var o models.Order
 		if e := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND user_id = ?", c.Param("id"), shoppingUser(c)).First(&o).Error; e != nil {
@@ -110,13 +113,20 @@ func (h Payments) Reference(c *gin.Context) {
 		if e := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", o.ID).First(&p).Error; e != nil {
 			return e
 		}
-		if !upiOrderPayable(o.Status) || p.Method != "upi" || p.Status != "pending" || p.Gateway == services.RazorpayGateway {
+		if p.Method != "upi" || p.Gateway == services.RazorpayGateway {
+			return errPaymentState
+		}
+		// A retry after a lost response must not repeat the notification.
+		if (p.Status == "submitted" || p.Status == "paid") && paymentReference(p.Reference) == reference {
+			status = p.Status
+			return nil
+		}
+		if !upiOrderPayable(o.Status) || p.Status != "pending" {
 			return errPaymentState
 		}
 		if !time.Now().Before(p.UpdatedAt.Add(upiHoldDuration)) {
 			return errUPIWindowExpired
 		}
-		reference := paymentReference(in.Reference)
 		if err := checkVerifiedPaymentReference(tx, p.ID, reference); err != nil {
 			return err
 		}
@@ -137,7 +147,7 @@ func (h Payments) Reference(c *gin.Context) {
 		paymentError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"status": "submitted"})
+	c.JSON(200, gin.H{"status": status, "reference": reference})
 }
 func (h Payments) Verify(c *gin.Context) {
 	var in struct {

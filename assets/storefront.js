@@ -1397,6 +1397,15 @@ async function showOrderPayment(order,autoOpen) {
     afterClose:()=>{
       if(razorpayBagSuspended){razorpayBagSuspended=false;if(!bag.open)bag.showModal();}
     },
+    onSubmitted:()=>{
+      $('order-message').textContent='Checkout #'+order.id+' · Waiting for payment verification';
+      if(guestCheckout)$('whatsapp-order').textContent='Track payment with mobile number';
+      step('confirmation','Reference saved');
+    },
+    onReferenceRejected:()=>{
+      $('order-message').textContent='Checkout #'+order.id+' · Please check your UPI reference.';
+      step('confirmation','Check reference');
+    },
     onPaid:details=>{
       const cancelled=['cancelled','payment_expired'].includes(details.order_status);
       $('order-message').textContent=cancelled

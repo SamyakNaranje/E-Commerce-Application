@@ -24,7 +24,7 @@ function renderUpiPayment(parent, details) {
   card.className='upi-scan-card';
   const info=document.createElement('div');
   const instructions=document.createElement('p');
-  instructions.textContent='Scan with any UPI app, then submit your UTR below.';
+  instructions.textContent='After paying, save your UPI reference below. The shop will verify the payment.';
   info.append(heading,instructions,id,link);
   card.append(image,info);
   parent.append(card);
@@ -66,6 +66,7 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
   let timer;
   let busy = false;
   let finished = false;
+  let refreshRequested = false;
   let gatewayBusy = false;
   let gatewayAutoOpened = false;
   let activeCheckout;
@@ -93,13 +94,14 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
     content.replaceChildren();
     status.replaceChildren();
     if(state==='paid'){
+      feedback.textContent='';
       finished = !['queued','pending'].includes(payment.refund_status);
       if(activeCheckout && typeof activeCheckout.close==='function') {
         try {activeCheckout.close();} catch { /* Payment is already verified by the server. */ }
       }
       releaseGateway?.();
       const lateCapture=['cancelled','payment_expired'].includes(details.order_status);
-      status.className = lateCapture?'upi-complete razorpay-review':gateway?'upi-complete razorpay-success':'upi-complete';
+      status.className = lateCapture?'upi-complete razorpay-review':'upi-complete razorpay-success';
       const check = add(status,'span','✓');
       check.className = 'upi-complete-mark';
       check.setAttribute('aria-hidden','true');
@@ -119,8 +121,8 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
           if(value){add(summary,'dt',label);add(summary,'dd',value);}
         }
       } else {
-        add(status,'strong','Done');
-        add(status,'h3','Thank you! Payment received.');
+        add(status,'strong','Payment done');
+        add(status,'h3','Order successfully placed');
         add(status,'p',money.format(payment.AmountPaise/100)+' · Order #'+payment.OrderID);
         if(payment.Reference)add(status,'p','Transaction reference '+payment.Reference);
         if(receipt?.verified_at)add(status,'p',new Date(receipt.verified_at).toLocaleString('en-IN'));
@@ -152,7 +154,17 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
       return;
     }
     if(state==='submitted'){
-      add(status,'p',gateway?'Razorpay payment is awaiting confirmation.':'Payment reference received. Verification pending.');
+      feedback.textContent='';
+      if(gateway){
+        add(status,'p','Razorpay payment is awaiting confirmation.');
+      } else {
+        status.className='upi-waiting upi-saved';
+        add(status,'strong','✓ UPI reference saved');
+        add(status,'p','Checkout #'+payment.OrderID+' · '+money.format(payment.AmountPaise/100));
+        add(status,'p','Reference: '+payment.Reference);
+        add(status,'p','The shop will verify the bank credit and place your order. Please do not pay again.');
+        razorpay?.onSubmitted?.();
+      }
     } else if(state==='razorpay-payable' && razorpay) {
       status.className='upi-waiting';
       const card=add(content,'div','');card.className='razorpay-pay-card';
@@ -211,29 +223,42 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
         queueMicrotask(()=>{if(parent.isConnected&&!finished&&!pay.disabled)pay.click();});
       }
     } else if(state==='payable'){
+      if(payment.Reference)razorpay?.onReferenceRejected?.();
       renderUpiPayment(content,details);
-      const alreadyPaid = add(content,'details','');
-      add(alreadyPaid,'summary','Already paid? Submit your UPI reference');
-      add(alreadyPaid,'p','Find the UPI transaction ID or UTR in your payment app. Submit it once so the shop can verify your payment.');
+      const alreadyPaid = add(content,'div','');
+      alreadyPaid.className='upi-proof';
+      add(alreadyPaid,'strong','Already paid?');
+      add(alreadyPaid,'p','Copy the UPI reference from the transaction details in your payment app.');
+      if(payment.Reference)add(alreadyPaid,'p','The previous reference could not be verified. Check the number before submitting again.');
       const form = add(alreadyPaid,'form','');
       const label = add(form,'label','UPI transaction ID or UTR');
       const input = add(label,'input','');
       input.required = true;
+      input.autocomplete='off';
+      input.placeholder='Enter your transaction ID or UTR';
       input.minLength = 6;
       input.maxLength = 100;
-      const submit = add(form,'button','Submit reference');
+      const submit = add(form,'button','Save reference for verification');
       submit.type = 'submit';
       form.onsubmit = async event => {
         event.preventDefault();
         submit.disabled = true;
+        submit.textContent='Saving…';
         feedback.textContent = '';
         try {
-          await submitReference(input.value.trim());
+          const saved=await submitReference(input.value.trim());
+          if(saved?.status==='submitted' && !finished && form.isConnected){
+            render({...details,upi_uri:null,payment:{...payment,Status:'submitted',Reference:saved.reference || input.value.trim()}});
+          }
           await refresh(true);
         } catch(error) {
-          if(!finished) feedback.textContent = error.message;
+          if(!finished) {
+            feedback.textContent = error.message;
+            await refresh(true);
+          }
         } finally {
           submit.disabled = false;
+          submit.textContent='Save reference for verification';
         }
       };
       if(details.pay_by) add(content,'p','Pay by '+new Date(details.pay_by).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})+'.');
@@ -255,7 +280,11 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
   }
 
   async function refresh(force = false) {
-    if(busy || finished || !parent.isConnected) return;
+    if(finished || !parent.isConnected) return;
+    if(busy){
+      if(force)refreshRequested=true;
+      return;
+    }
     clearTimeout(timer);
     if(!document.hidden || force) {
       busy = true;
@@ -266,7 +295,7 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
           try {await razorpay.status();details=await load();}
           catch(error){feedback.textContent='Waiting for payment confirmation. '+error.message;}
         }
-        if(parent.isConnected) {
+        if(parent.isConnected && !refreshRequested) {
           render(details);
           if(feedback.dataset.error==='refresh'){
             feedback.textContent = '';
@@ -280,7 +309,11 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
         busy = false;
       }
     }
-    if(parent.isConnected && !finished)timer=setTimeout(refresh,5000);
+    if(refreshRequested){
+      refreshRequested=false;
+      return refresh(true);
+    }
+    if(parent.isConnected && !finished)timer=setTimeout(refresh,latest?.payment.Status==='submitted'?3000:5000);
   }
 
   status.textContent = 'Checking payment status…';

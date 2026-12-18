@@ -132,14 +132,16 @@
 .addition-strip span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.35; min-height:2.7em; }
 .addition-strip .button { min-height:36px; width:36px; padding:0; border-radius:8px; font-size:1.2rem; }
 .bill-fold { margin:.8rem 0; padding:.8rem; }
-.bill-fold summary,.upi-actions summary { cursor:pointer; font-weight:600; }
+.bill-fold summary { cursor:pointer; font-weight:600; }
 #bill-count { float:right; font-size:.86rem; color:#765960; }
 #cart-saving { text-align:center; font-size:.86rem; color:#116745; background:#e5f6ed; padding:.48rem; margin-bottom:.75rem; border-radius:8px; }
 .cart-paybar strong { display:block; font-size:1.2rem; }
 .cart-paybar .button,#checkout:has(.pay-choices .upi-choice input:checked) #place-order { background:#241d20; color:white; border-radius:10px; }
 .cart-paybar .button { flex:1; max-width:66%; }
 .upi-actions { color:#302125; }
-.upi-actions details { margin:.85rem 0; padding:.85rem; background:#f9f5f6; border-radius:12px; }
+.upi-proof,.upi-saved { margin:.85rem 0; padding:1rem; background:#f9f5f6; border-radius:12px; overflow-wrap:anywhere; }
+.upi-saved { background:#fff8e8; border:1px solid #ecd6a6; color:#674915; }
+.upi-proof p,.upi-saved p { font-size:.92rem; margin:.45rem 0; }
 .upi-actions form { display:grid; gap:.65rem; margin:.6rem 0; padding:0; border:0; background:none; }
 .upi-actions input { display:block; width:100%; box-sizing:border-box; padding:.7rem; border:1px solid #b98496; border-radius:8px; margin-top:.45rem; }
 .upi-actions :is(button,a.button) { display:flex; align-items:center; justify-content:center; box-sizing:border-box; background:#241d20; color:white; min-height:44px; border:0; border-radius:9px; padding:.6rem .9rem; text-decoration:none; cursor:pointer; }

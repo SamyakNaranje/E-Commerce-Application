@@ -838,7 +838,7 @@ function initGuestTracking() {
     }
     el('p',orderStatusLabel(order.Status,order.Fulfillment)+' · '+money(order.TotalPaise),result);
     el('p',(payment.Method==='upi'?'UPI':order.Fulfillment==='pickup'?'Pay at pickup':'Cash on delivery')+' · '+payment.Status,result);
-    if(payment.Method==='upi' && (reservation || (payment.gateway==='razorpay' && ['pending','submitted'].includes(payment.Status)))) {
+    if(payment.Method==='upi' && (reservation || ['pending','submitted','paid'].includes(payment.Status))) {
       const path='/guest/orders/'+order.id+'/payment';
       void showUPIPaymentStatus(el('div','',result),()=>api(path),reference=>api(path+'/reference','POST',{reference}),razorpayPaymentActions(api,path));
     }
