@@ -17,4 +17,7 @@ func registerGuestOrders(r *gin.Engine, guest controllers.GuestOrders, payments 
 	r.GET("/api/guest/orders/:id/invoice", guest.AuthorizeInvoice, (controllers.Orders{DB: guest.DB}).Invoice)
 	r.GET("/api/guest/orders/:id/payment", guest.AuthorizePayment, payments.Details)
 	r.POST("/api/guest/orders/:id/payment/reference", guest.AuthorizePayment, payments.Reference)
+	r.POST("/api/guest/orders/:id/payment/razorpay/start", middleware.RateLimit(15), guest.AuthorizePayment, payments.RazorpayStart)
+	r.POST("/api/guest/orders/:id/payment/razorpay/verify", middleware.RateLimit(15), guest.AuthorizePayment, payments.RazorpayVerify)
+	r.POST("/api/guest/orders/:id/payment/razorpay/status", middleware.RateLimit(20), guest.AuthorizePayment, payments.RazorpayStatus)
 }

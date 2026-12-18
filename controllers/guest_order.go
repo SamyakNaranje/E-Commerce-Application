@@ -44,7 +44,7 @@ func (h GuestOrders) smsReady() bool {
 func (h GuestOrders) Options(c *gin.Context) {
 	_, _, shopLocated, err := shopLocation()
 	c.JSON(200, gin.H{
-		"upi_available": upiAddress() != "", "tracking_sms_available": h.smsReady(),
+		"upi_available": upiAddress() != "" || services.RazorpayConfigured(), "razorpay_available": services.RazorpayConfigured(), "tracking_sms_available": h.smsReady(),
 		"location_only_available": shopLocated && err == nil,
 		"city":                    strings.TrimSpace(os.Getenv("DELIVERY_ALLOWED_CITY")),
 		"postal_code":             strings.TrimSpace(os.Getenv("DELIVERY_ALLOWED_PIN")),
@@ -394,7 +394,7 @@ func (h GuestOrders) Tracking(c *gin.Context) {
 	var shipment models.Shipment
 	history := []models.OrderEvent{}
 	notices := []models.CustomerNotification{}
-	if err := db.Select("method", "status", "amount_paise").First(&payment, "order_id = ?", order.ID).Error; err != nil {
+	if err := db.Select("method", "status", "amount_paise", "gateway", "razorpay_payment_id").First(&payment, "order_id = ?", order.ID).Error; err != nil {
 		catalogError(c, err)
 		return
 	}

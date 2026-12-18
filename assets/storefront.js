@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id), currency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}), money=n=>currency.format(n/100);
 const grid=document.querySelector('.products'), bag=$('bag-dialog'), checkout=$('checkout');
 let items=[], cart=[], current, key, deliverySelection, placed=false;
-let detailRequest=0, checkoutStage='delivery', checkoutDeliveryCharge=null, appliedCoupon=null, upiAvailable=false;
+let detailRequest=0, checkoutStage='delivery', checkoutDeliveryCharge=null, appliedCoupon=null, upiAvailable=false, razorpayAvailable=false;
 let guestCheckout=false, guestLocationOnly=false, locationRequest=0;
 let guestDeliveryMethod='address', guestDeliveryArea={};
 let guestVerification=null, guestOTPTimer;
@@ -779,6 +779,7 @@ async function startCheckout() {
   if (cart.some(row=>!row.available)) throw Error('Remove unavailable items before checking out.');
   const [,options]=await Promise.all([loadCheckoutAddresses(),api('/checkout/options')]);
   upiAvailable=options.upi_available;
+  razorpayAvailable=options.razorpay_available;
   if(!checkoutPhone.value.trim()) checkoutPhone.value=shopper.phone||'';
   checkoutStep('delivery');
   if(!bag.open) bag.showModal();
@@ -802,6 +803,7 @@ $('guest-checkout').onclick=()=>run(async()=>{
     guestLocationOnly=options.location_only_available;
     guestDeliveryArea={city:options.city||'Wardha',postal_code:options.postal_code||'442001'};
     upiAvailable=options.upi_available;
+    razorpayAvailable=options.razorpay_available;
     $('customer-name').readOnly=false;
     $('customer-name').required=true;
     $('checkout-address-choice').hidden=true;
@@ -852,6 +854,7 @@ function updateCheckoutTotals() {
   const total=checkoutDeliveryCharge===null ? null : subtotal-discount+checkoutDeliveryCharge;
   $('checkout-total').textContent=total===null?'Calculated at checkout':money(total);
   const upi=checkout.querySelector('[name=paymentMethod][value=upi]');
+  $('upi-label').textContent=razorpayAvailable?'UPI (Razorpay)':'UPI QR';
   upi.disabled=!upiAvailable || total===0;
   $('upi-unavailable').hidden=upiAvailable || total===0;
   if(upi.disabled) checkout.elements.paymentMethod.value='cash';
@@ -1286,12 +1289,22 @@ $('guest-otp-form').onsubmit=async event=>{
   }
 };
 
+let suspendedCheckoutClose=0;
+let razorpayBagSuspended=false;
 async function showOrderPayment(order) {
   const box=node('div','',$('confirmation'));
   box.id='live-payment';
   $('order-message').after(box);
   const path=(guestCheckout?'/guest':'')+'/orders/'+order.id+'/payment';
-  await showUPIPaymentStatus(box,()=>api(path),reference=>api(path+'/reference','POST',{reference}));
+  const lifecycle={
+    beforeOpen:()=>{
+      if(bag.open){razorpayBagSuspended=true;suspendedCheckoutClose++;bag.close();}
+    },
+    afterClose:()=>{
+      if(razorpayBagSuspended){razorpayBagSuspended=false;if(!bag.open)bag.showModal();}
+    },
+  };
+  await showUPIPaymentStatus(box,()=>api(path),reference=>api(path+'/reference','POST',{reference}),razorpayPaymentActions(api,path,lifecycle));
 }
 
 async function updateOrderPushOption() {
@@ -1422,6 +1435,7 @@ bag.addEventListener('click',event=>{
   if(dismiss && !$('place-order').disabled)bag.close();
 });
 bag.addEventListener('close',()=>{
+  if(suspendedCheckoutClose>0){suspendedCheckoutClose--;return;}
   pressedCartBackdrop=false;
   locationRequest++;
   if(!placed) return;

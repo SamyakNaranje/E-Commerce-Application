@@ -724,7 +724,7 @@ footer p { color: var(--muted); margin: 0; }
         <fieldset class="payment-options">
           <legend>Payment method</legend>
           <label><input type="radio" name="paymentMethod" value="cash"> <span id="cash-label">Cash on delivery</span></label>
-          <label><input type="radio" name="paymentMethod" value="upi" checked> <span>UPI QR</span></label>
+          <label><input type="radio" name="paymentMethod" value="upi" checked> <span id="upi-label">UPI QR</span></label>
         </fieldset>
         <p id="upi-unavailable" hidden>UPI is currently unavailable. You can pay with cash.</p>
       </div>
@@ -775,9 +775,9 @@ footer p { color: var(--muted); margin: 0; }
   </dialog>
   <p class="toast" id="shop-status" role="status" aria-atomic="true"></p>
 <script src="/assets/qrcode.js" defer></script>
-<script src="/assets/upi-payment.js" defer></script>
+<script src="/assets/upi-payment.js?v=razorpay" defer></script>
 <script src="/assets/session.js?v=security-20261213" defer></script>
 <script src="/assets/order-push.js" defer></script>
 <script src="/assets/invoice-view.js" defer></script>
-<script src="/assets/storefront.js?v=guest-checkout-otp-edit-number" defer></script>
+<script src="/assets/storefront.js?v=razorpay" defer></script>
 </body></html>

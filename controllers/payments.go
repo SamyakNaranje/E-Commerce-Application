@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/SamyakNaranje/E-Commerce-Application/models"
+	"github.com/SamyakNaranje/E-Commerce-Application/services"
 	"github.com/gin-gonic/gin"
 	driver "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
@@ -44,6 +45,18 @@ func (h Payments) Details(c *gin.Context) {
 		return
 	}
 	out := gin.H{"payment": p, "order_status": order.Status}
+	if p.Gateway == services.RazorpayGateway {
+		out["razorpay_order_started"] = p.RazorpayOrderID != nil
+		if p.Status == "pending" && order.Status == "pending" && p.AmountPaise > 0 {
+			payBy := p.UpdatedAt.Add(upiHoldDuration)
+			out["pay_by"] = payBy
+			if !time.Now().Before(payBy) { out["payment_message"] = errUPIWindowExpired.Error() } else if services.RazorpayConfigured() {
+				out["razorpay_available"] = true
+			} else { out["payment_message"] = errRazorpayUnavailable.Error() }
+		}
+		c.JSON(200, out)
+		return
+	}
 	if p.Method == "upi" && p.Status == "pending" && order.Status == "pending" && p.AmountPaise > 0 {
 		payBy := p.UpdatedAt.Add(upiHoldDuration)
 		out["pay_by"] = payBy
@@ -81,7 +94,7 @@ func (h Payments) Reference(c *gin.Context) {
 		if e := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", o.ID).First(&p).Error; e != nil {
 			return e
 		}
-		if o.Status != "pending" || p.Method != "upi" || p.Status != "pending" {
+		if o.Status != "pending" || p.Method != "upi" || p.Status != "pending" || p.Gateway == services.RazorpayGateway {
 			return errPaymentState
 		}
 		if !time.Now().Before(p.UpdatedAt.Add(upiHoldDuration)) {
@@ -130,7 +143,7 @@ func (h Payments) Verify(c *gin.Context) {
 		if e := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", o.ID).First(&p).Error; e != nil {
 			return e
 		}
-		if p.Method != "upi" || o.Status != "pending" || (p.Status != "submitted" && p.Status != "pending") {
+		if p.Method != "upi" || p.Gateway == services.RazorpayGateway || o.Status != "pending" || (p.Status != "submitted" && p.Status != "pending") {
 			return errPaymentState
 		}
 		if in.Decision == "approve" {

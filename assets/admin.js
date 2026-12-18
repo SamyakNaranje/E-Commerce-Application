@@ -141,7 +141,7 @@ function adminOrderDetails(row,details,refresh) {
           await refresh();
         },actions);
       }
-      if(order.Status==='pending' && payment.Method==='upi' && ['pending','submitted'].includes(payment.Status)) {
+      if(order.Status==='pending' && payment.Method==='upi' && payment.gateway!=='razorpay' && ['pending','submitted'].includes(payment.Status)) {
         const verification=el('form','',actions);
         const decision=el('select','',el('label','UPI payment action ',verification));
         el('option','Select an action',decision).value='';

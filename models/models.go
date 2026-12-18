@@ -141,6 +141,9 @@ type Payment struct {
  Status string `gorm:"default:pending"`
  AmountPaise int64 `gorm:"check:amount_paise >= 0"`
  Reference string
+ Gateway string `gorm:"size:16;not null;default:''" json:"gateway,omitempty"`
+ RazorpayOrderID *string `gorm:"size:80;uniqueIndex" json:"-"`
+ RazorpayPaymentID *string `gorm:"size:80;uniqueIndex" json:"razorpay_payment_id,omitempty"`
  UPITransaction *UPITransaction `gorm:"foreignKey:PaymentID" json:"upi_transaction,omitempty"`
 }
 type ReturnRequest struct {

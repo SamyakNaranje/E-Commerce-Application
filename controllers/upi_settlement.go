@@ -195,7 +195,7 @@ func (h Payments) UPIEvent(c *gin.Context) {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("order_id = ?", order.ID).First(&payment).Error; err != nil {
 			return err
 		}
-		if payment.Method != "upi" || payment.AmountPaise != in.AmountPaise || order.TotalPaise != in.AmountPaise {
+		if payment.Method != "upi" || payment.Gateway == services.RazorpayGateway || payment.AmountPaise != in.AmountPaise || order.TotalPaise != in.AmountPaise {
 			return errPaymentState
 		}
 		if payment.Status == "paid" && paymentReference(payment.Reference) == reference {

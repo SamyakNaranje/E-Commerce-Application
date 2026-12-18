@@ -71,7 +71,11 @@ func register(r *gin.Engine, db *gorm.DB, guest controllers.GuestOrders) {
  registerGuestOrders(r, guest, payments)
  customer.GET("/orders/:id/payment",payments.Details)
  customer.POST("/orders/:id/payment/reference",payments.Reference)
+ customer.POST("/orders/:id/payment/razorpay/start",middleware.RateLimit(15),payments.RazorpayStart)
+ customer.POST("/orders/:id/payment/razorpay/verify",middleware.RateLimit(15),payments.RazorpayVerify)
+ customer.POST("/orders/:id/payment/razorpay/status",middleware.RateLimit(20),payments.RazorpayStatus)
  r.POST("/api/payment-events/upi",payments.UPIEvent)
+ r.POST("/api/payment-events/razorpay",payments.RazorpayWebhook)
  admin.GET("/payments",payments.List)
  admin.POST("/orders/:id/payment/verify",payments.Verify)
  orders:=controllers.Orders{DB:db}

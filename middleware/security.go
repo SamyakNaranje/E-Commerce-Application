@@ -19,7 +19,12 @@ func Security() gin.HandlerFunc {
  c.Header("X-Frame-Options","DENY")
  c.Header("Referrer-Policy","strict-origin-when-cross-origin")
  c.Header("Permissions-Policy","camera=(), microphone=(), geolocation=(self)")
- c.Header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+ csp:="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+ path:=c.Request.URL.Path
+ if (path=="/" || path=="/account" || path=="/login") && os.Getenv("RAZORPAY_KEY_ID")!="" && os.Getenv("RAZORPAY_KEY_SECRET")!="" {
+  csp="default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.razorpay.com; frame-src https://*.razorpay.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self' https://*.razorpay.com"
+ }
+ c.Header("Content-Security-Policy",csp)
  if strings.HasPrefix(c.Request.URL.Path,"/api/"){
  c.Header("Cache-Control","no-store")
  if len(c.Request.URL.RawQuery)>2048 {c.AbortWithStatusJSON(400,gin.H{"error":"query too long"});return}
@@ -31,7 +36,7 @@ func Security() gin.HandlerFunc {
  if c.Request.ContentLength>1<<20{c.AbortWithStatusJSON(413,gin.H{"error":"request too large"});return}
  if origin:=c.GetHeader("Origin");origin!=""&&os.Getenv("APP_ORIGIN")!=""&&origin!=strings.TrimRight(os.Getenv("APP_ORIGIN"),"/"){c.AbortWithStatusJSON(403,gin.H{"error":"origin rejected"});return}
  c.Request.Body=http.MaxBytesReader(c.Writer,c.Request.Body,1<<20)
- if c.Request.Method==http.MethodPost && c.Request.URL.Path=="/api/payment-events/upi"{c.Next();return}
+ if c.Request.Method==http.MethodPost && (c.Request.URL.Path=="/api/payment-events/upi" || c.Request.URL.Path=="/api/payment-events/razorpay"){c.Next();return}
  switch c.Request.Method{
  case "GET","HEAD","OPTIONS":
  default:

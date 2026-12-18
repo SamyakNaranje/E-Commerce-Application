@@ -57,7 +57,7 @@ func (h Checkout) AvailableCoupons(c *gin.Context) {
  c.JSON(200,rows)
 }
 
-func (h Checkout) Options(c *gin.Context) { c.JSON(200,gin.H{"upi_available":upiAddress()!=""}) }
+func (h Checkout) Options(c *gin.Context) { c.JSON(200,gin.H{"upi_available":upiAddress()!="" || services.RazorpayConfigured(),"razorpay_available":services.RazorpayConfigured()}) }
 
 type checkoutInput struct{
  AddressID uint64 `json:"address_id"`
@@ -155,8 +155,10 @@ func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Orde
  if err!=nil{return fmt.Errorf("%w: %s",errCheckoutCoupon,err.Error())}
  }
  total:=subtotal-discount+quote.Charge
- if in.Method=="upi" && total>0 && upiAddress()=="" {return errUPIUnavailable}
+ if in.Method=="upi" && total>0 && upiAddress()=="" && !services.RazorpayConfigured() {return errUPIUnavailable}
  if total==0 {in.Method="cod"}
+ gateway:=""
+ if in.Method=="upi" && services.RazorpayConfigured(){gateway=services.RazorpayGateway}
  *order=models.Order{UserID:uid,CheckoutKey:in.Key,Status:"pending",TotalPaise:total,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address,DeliveryPhone:deliveryPhone,ContactName:contactName}
  if guest && in.Fulfillment=="delivery" {
   order.DeliveryLatitude=in.Latitude
@@ -166,7 +168,7 @@ func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Orde
  if e:=tx.Create(order).Error;e!=nil{return e}
  for i:=range items{items[i].OrderID=order.ID}
  if e:=tx.Create(&items).Error;e!=nil{return e}
- if e:=tx.Create(&models.Payment{OrderID:order.ID,Method:in.Method,Status:"pending",AmountPaise:order.TotalPaise}).Error;e!=nil{return e}
+ if e:=tx.Create(&models.Payment{OrderID:order.ID,Method:in.Method,Status:"pending",AmountPaise:order.TotalPaise,Gateway:gateway}).Error;e!=nil{return e}
  if e:=tx.Where("user_id = ?",uid).Delete(&models.CartItem{}).Error;e!=nil{return e}
  if e:=notifyCustomer(tx,*order,models.OrderPlacedMessage(order.ID));e!=nil{return e}
  if phonePattern.MatchString(order.DeliveryPhone) {

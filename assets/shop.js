@@ -161,7 +161,7 @@ async function payment(id) {
   btn(back===notifications?'Back to notifications':'Back to orders',()=>back(),view);
   if(detail.payment.Method==='upi'){
     const path='/orders/'+id+'/payment';
-    await showUPIPaymentStatus(el('div','',view),()=>api(path),reference=>api(path+'/reference','POST',{reference}));
+    await showUPIPaymentStatus(el('div','',view),()=>api(path),reference=>api(path+'/reference','POST',{reference}),razorpayPaymentActions(api,path));
   } else {
     el('p',detail.payment.Method.toUpperCase()+' · '+orderStatusLabel(detail.payment.Status)+' · '+money(detail.payment.AmountPaise),view);
   }
@@ -822,6 +822,10 @@ function initGuestTracking() {
     }
     el('p',orderStatusLabel(order.Status,order.Fulfillment)+' · '+money(order.TotalPaise),result);
     el('p',(payment.Method==='upi'?'UPI':order.Fulfillment==='pickup'?'Pay at pickup':'Cash on delivery')+' · '+payment.Status,result);
+    if(payment.gateway==='razorpay' && ['pending','submitted'].includes(payment.Status)) {
+      const path='/guest/orders/'+order.id+'/payment';
+      void showUPIPaymentStatus(el('div','',result),()=>api(path),reference=>api(path+'/reference','POST',{reference}),razorpayPaymentActions(api,path));
+    }
     el('p',order.DeliveryAddress,result);
     if(shipment?.tracking_number || shipment?.expected_delivery) {
       el('h4','Shipment',result);
