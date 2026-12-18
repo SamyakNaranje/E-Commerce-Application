@@ -67,7 +67,28 @@ async function mergeGuest() {
 }
 function node(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
 function button(text,fn,parent){const b=node('button',text,parent);b.type='button';b.className='button';b.onclick=()=>run(fn);return b}
-async function api(path,method='GET',body,signal){const r=await fetch('/api'+path,{method,credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal});if(!path.startsWith('/guest/')){sessionTracker.observe(r);if(r.status===401){location.assign('/login?next=checkout');throw Error('Sign in required')}}if(r.status===204)return;const d=await r.json();if(!r.ok){const error=new Error(d.error||'Request failed');error.code=d.code;throw error}return d}
+async function api(path,method='GET',body,signal){
+  const otpRequest=path.startsWith('/guest/checkout/otp/');
+  const otpUnavailable='Order verification is temporarily unavailable. Please try again or contact Beauty Hub.';
+  let r;
+  try {r=await fetch('/api'+path,{method,credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal});}
+  catch(error){if(otpRequest)throw Error(otpUnavailable);throw error;}
+  if(!path.startsWith('/guest/')){
+    sessionTracker.observe(r);
+    if(r.status===401){location.assign('/login?next=checkout');throw Error('Sign in required');}
+  }
+  if(r.status===204)return;
+  let d;
+  try {d=await r.json();}
+  catch {
+    const message=otpRequest
+      ? otpUnavailable
+      : 'The service returned an unexpected response. Please try again.';
+    throw Error(message);
+  }
+  if(!r.ok){const error=new Error(d?.error||'Request failed');error.code=d?.code;throw error;}
+  return d;
+}
 const toast=$('shop-status');
 const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 let toastTimeout, toastCleanup;
@@ -1122,6 +1143,10 @@ const guestOTPCode=$('guest-otp-code');
 const guestOTPStatus=$('guest-otp-status');
 const guestOTPVerify=$('guest-otp-verify');
 const guestOTPResend=$('guest-otp-resend');
+const guestOTPEdit=$('guest-otp-edit-number');
+const guestOTPForm=$('guest-otp-form');
+const guestNumberForm=$('guest-otp-number-form');
+const guestNewPhone=$('guest-otp-new-phone');
 
 function newCheckoutKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
@@ -1137,7 +1162,19 @@ function updateGuestOTPControls() {
   const seconds=Math.max(0,Math.ceil(((state?.retryAt||0)-Date.now())/1000));
   guestOTPResend.disabled=!!(state?.sending || state?.verifying || seconds);
   guestOTPResend.textContent=seconds?'Resend OTP in '+seconds+'s':'Resend OTP';
-  guestOTPVerify.disabled=!!(state?.sending || state?.verifying);
+  guestOTPVerify.disabled=!!(state?.sending || state?.verifying || !state?.sent);
+  guestOTPEdit.disabled=!!(state?.sending || state?.verifying);
+}
+
+function showGuestNumberEditor(editing) {
+  guestNumberForm.hidden=!editing;
+  guestOTPForm.hidden=editing;
+  guestOTPEdit.hidden=editing;
+  if(editing) {
+    guestNewPhone.value=guestVerification.phone;
+    guestNewPhone.focus();
+    guestNewPhone.select();
+  }
 }
 
 function showVerifiedMobile() {
@@ -1158,6 +1195,7 @@ async function requestGuestOTP() {
   const state=guestVerification;
   if(!state || state.sending || Date.now()<state.retryAt)return;
   state.sending=true;
+  state.sent=false;
   state.retryAt=Date.now()+60000;
   guestOTPCode.value='';
   guestOTPMessage('Sending your order confirmation OTP…');
@@ -1165,7 +1203,8 @@ async function requestGuestOTP() {
   try {
     const result=await api('/guest/checkout/otp/request','POST',{phone:state.phone,idempotency_key:state.key});
     if(guestVerification!==state)return;
-    if(result.verified_until) { finishGuestVerification(state); return; }
+    if(result?.verified_until) { finishGuestVerification(state); return; }
+    if(!result?.expires_at) throw Error('Order verification is temporarily unavailable. Please try again or contact Beauty Hub.');
     state.sent=true;
     guestOTPMessage('OTP sent. Enter the 6-digit code within 5 minutes.');
     if(guestOTPDialog.open)guestOTPCode.focus();
@@ -1182,6 +1221,7 @@ function openGuestOTP() {
   $('guest-mobile-verified').hidden=true;
   $('place-order').disabled=true;
   $('guest-otp-phone').textContent='+91 '+guestVerification.phone;
+  showGuestNumberEditor(false);
   guestOTPCode.value='';
   guestOTPMessage(guestVerification.sent?'Enter the OTP from your SMS or request a new code.':'Request an OTP to confirm your mobile number.');
   guestOTPDialog.showModal();
@@ -1194,6 +1234,33 @@ function openGuestOTP() {
 guestOTPCode.addEventListener('input',()=>{
   guestOTPCode.value=guestOTPCode.value.replace(/[^0-9]/g,'').slice(0,6);
 });
+guestOTPEdit.onclick=()=>showGuestNumberEditor(true);
+$('guest-otp-cancel-edit').onclick=()=>{
+  showGuestNumberEditor(false);
+  guestOTPEdit.focus();
+};
+guestNewPhone.addEventListener('input',()=>{
+  guestNewPhone.value=guestNewPhone.value.replace(/[^0-9]/g,'').slice(0,10);
+});
+guestNumberForm.onsubmit=event=>{
+  event.preventDefault();
+  const phone=guestNewPhone.value;
+  if(!guestNumberForm.reportValidity())return;
+  if(phone===guestVerification.phone) {
+    showGuestNumberEditor(false);
+    guestOTPCode.focus();
+    return;
+  }
+  guestVerification={phone,key:newCheckoutKey(),verified:false,retryAt:0};
+  checkoutPhone.value=phone;
+  checkoutPhone.setCustomValidity('');
+  if(deliverySelection) deliverySelection.phone=phone;
+  $('guest-otp-phone').textContent='+91 '+phone;
+  $('guest-mobile-verified').hidden=true;
+  $('place-order').disabled=true;
+  showGuestNumberEditor(false);
+  void requestGuestOTP();
+};
 $('guest-otp-cancel').onclick=()=>guestOTPDialog.close();
 guestOTPResend.onclick=()=>void requestGuestOTP();
 guestOTPDialog.addEventListener('close',()=>{
@@ -1203,12 +1270,13 @@ guestOTPDialog.addEventListener('close',()=>{
 $('guest-otp-form').onsubmit=async event=>{
   event.preventDefault();
   const state=guestVerification;
-  if(!state || state.sending || state.verifying)return;
+  if(!state || !state.sent || state.sending || state.verifying)return;
   state.verifying=true;
   guestOTPMessage('Verifying OTP…');
   updateGuestOTPControls();
   try {
-    await api('/guest/checkout/otp/verify','POST',{phone:state.phone,idempotency_key:state.key,code:guestOTPCode.value});
+    const result=await api('/guest/checkout/otp/verify','POST',{phone:state.phone,idempotency_key:state.key,code:guestOTPCode.value});
+    if(!result?.verified_until)throw Error('Unable to verify your mobile number. Please try again.');
     if(guestVerification===state)finishGuestVerification(state);
   } catch(error) {
     if(guestVerification===state)guestOTPMessage(error.message,true);

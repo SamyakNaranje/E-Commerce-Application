@@ -13,6 +13,13 @@
 #guest-order-otp .dialog-header { align-items: center; }
 #guest-otp-form label { display: block; font-weight: 650; margin-bottom: .35rem; }
 #guest-otp-code { display: block; width: 100%; min-height: 48px; padding: .65rem .75rem; border: 1px solid #cdb3b6; border-radius: .65rem; color: var(--ink); background: white; letter-spacing: .35em; text-align: center; font-size: 1.35rem; }
+#guest-otp-number-row { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .75rem; }
+#guest-otp-edit-number { min-height: 32px; font-size: .85rem; }
+#guest-otp-number-form label { display: block; font-weight: 650; margin-bottom: .35rem; }
+#guest-otp-new-phone { width: 100%; min-height: 44px; border: 1px solid #cdb3b6; border-radius: .65rem; background: white; color: var(--ink); padding: .6rem .75rem; }
+#guest-otp-number-form .button { margin-top: .75rem; }
+#guest-otp-cancel-edit { display: block; margin: .35rem auto 0; }
+#guest-otp-verify:disabled, #guest-otp-resend:disabled, #guest-otp-edit-number:disabled { opacity: .55; cursor: default; }
 #guest-otp-status { color: var(--muted); min-height: 1.5em; }
 #guest-otp-status[data-error="true"] { color: #a01d37; }
 #guest-otp-resend { display: block; margin: .65rem auto 0; }
@@ -747,8 +754,17 @@ footer p { color: var(--muted); margin: 0; }
       <h2 id="guest-otp-title">Confirm your order</h2>
       <button type="button" class="close" id="guest-otp-cancel" aria-label="Go back to delivery details">×</button>
     </div>
-    <p id="guest-otp-instructions">Enter the OTP sent to your mobile number to confirm your order.</p>
-    <p><strong id="guest-otp-phone"></strong></p>
+    <p id="guest-otp-instructions">Check your mobile number and enter the OTP to confirm your order.</p>
+    <div id="guest-otp-number-row">
+      <strong id="guest-otp-phone"></strong>
+      <button type="button" class="text-button" id="guest-otp-edit-number">Edit number</button>
+    </div>
+    <form id="guest-otp-number-form" hidden>
+      <label for="guest-otp-new-phone">Enter the correct mobile number</label>
+      <input id="guest-otp-new-phone" type="tel" inputmode="numeric" autocomplete="tel-national" pattern="[0-9]{10}" minlength="10" maxlength="10" placeholder="10-digit mobile number" required>
+      <button type="submit" class="button full">Send OTP to this number</button>
+      <button type="button" class="text-button" id="guest-otp-cancel-edit">Cancel</button>
+    </form>
     <form id="guest-otp-form">
       <label for="guest-otp-code">6-digit OTP</label>
       <input id="guest-otp-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000">
@@ -763,5 +779,5 @@ footer p { color: var(--muted); margin: 0; }
 <script src="/assets/session.js?v=security-20261213" defer></script>
 <script src="/assets/order-push.js" defer></script>
 <script src="/assets/invoice-view.js" defer></script>
-<script src="/assets/storefront.js?v=guest-checkout-otp" defer></script>
+<script src="/assets/storefront.js?v=guest-checkout-otp-edit-number" defer></script>
 </body></html>
