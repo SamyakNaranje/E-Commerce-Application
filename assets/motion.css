@@ -123,7 +123,9 @@
 .delivery-recap #fulfillment-summary { margin:0; overflow-wrap:anywhere; font-size:.92rem; }
 #change-delivery { background:white; color:#762941; border:1px solid; padding:.5rem .7rem; border-radius:8px; cursor:pointer; }
 #quick-adds h3 { margin:1.3rem 0 .65rem; font:650 .78rem system-ui; text-transform:uppercase; letter-spacing:.08em; }
-.addition-strip { display:flex; overflow-x:auto; gap:.65rem; padding-bottom:.5rem; scroll-snap-type:x proximity; }
+#quick-adds h3 { display:flex; justify-content:space-between; align-items:center; }
+#quick-adds .text-button { font:600 .8rem system-ui; padding:.4rem; }
+.addition-strip { display:flex; overflow-x:auto; gap:.65rem; padding-bottom:.5rem; }
 .addition-strip article { flex:0 0 min(44%,10rem); display:grid; grid-template-columns:1fr auto; gap:.4rem; align-items:center; padding:.45rem; border:1px solid #e9dfe1; background:white; border-radius:12px; font-size:.84rem; scroll-snap-align:start; }
 .addition-strip .photo,.addition-strip span { grid-column:1/-1; }
 .addition-strip .photo { width:100%; height:auto; aspect-ratio:1; border-radius:8px; }

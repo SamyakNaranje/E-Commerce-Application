@@ -482,7 +482,40 @@ async function sync(){
   cart=(await api('/cart')).items;
   renderCart();
 }
+const additionMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let additionFrame=0;
+let additionsPaused=false;
+const additionVisibility=new IntersectionObserver(entries=>{
+  const entry=entries[entries.length-1];
+  const strip=entry.target;
+  if(!strip.isConnected)return;
+  cancelAnimationFrame(additionFrame);
+  if(!entry.isIntersecting || additionMotion.matches)return;
+  let direction=1;
+  let position=strip.scrollLeft;
+  let lastScroll=position;
+  let previous=performance.now();
+  function advance(now){
+    const elapsed=Math.min(now-previous,50);
+    previous=now;
+    const end=strip.scrollWidth-strip.clientWidth;
+    if(strip.scrollLeft!==lastScroll)position=strip.scrollLeft;
+    if(end>0 && !additionsPaused && !strip.matches(':focus-within, :active, .hovered, .touching')){
+      position=Math.max(0,Math.min(end,position+direction*elapsed*0.065));
+      if(position>=end)direction=-1;
+      if(position<=0)direction=1;
+      strip.scrollLeft=position;
+    }
+    lastScroll=strip.scrollLeft;
+    additionFrame=requestAnimationFrame(advance);
+  }
+  additionFrame=requestAnimationFrame(advance);
+});
+additionMotion.addEventListener('change',renderCart);
+
 function renderCartExtras(count) {
+  cancelAnimationFrame(additionFrame);
+  additionVisibility.disconnect();
   $('cart-extras').hidden=!count;
   const extras=$('quick-adds');
   extras.replaceChildren();
@@ -495,7 +528,7 @@ function renderCartExtras(count) {
   const inCart=new Set(cart.map(row=>row.product.id));
   const suggested=items.filter(product=>product.available && !inCart.has(product.id)).slice(0,6);
   if(!suggested.length)return;
-  node('h3','Last minute additions',extras);
+  const heading=node('h3','Last minute additions',extras);
   const strip=node('div','',extras);
   strip.className='addition-strip';
   for(const product of suggested) {
@@ -509,6 +542,20 @@ function renderCartExtras(count) {
       finally {plus.disabled=false;}
     },card);
     plus.setAttribute('aria-label','Add '+product.name+' to cart');
+  }
+  if(!additionMotion.matches && suggested.length>1){
+    const toggle=button(additionsPaused?'Play':'Pause',()=>{
+      additionsPaused=!additionsPaused;
+      toggle.textContent=additionsPaused?'Play':'Pause';
+    },heading);
+    toggle.className='text-button';
+    strip.onpointerenter=event=>{
+      if(event.pointerType==='mouse')strip.classList.add('hovered');
+    };
+    strip.onpointerleave=()=>strip.classList.remove('hovered');
+    strip.ontouchstart=()=>strip.classList.add('touching');
+    strip.ontouchend=strip.ontouchcancel=()=>strip.classList.remove('touching');
+    additionVisibility.observe(strip);
   }
 }
 
