@@ -98,9 +98,10 @@
 }
 .upi-choice:has(input:checked) { border-color:#883953; }
 #checkout .upi-choice label { border:0; }
-#checkout .cash-choice { background:#241d20; border-color:#241d20; color:white; border-radius:14px; }
+#checkout .pay-choices label.cash-choice { background:#241d20; border-color:#241d20; color:#fff; border-radius:14px; }
+#checkout .cash-choice :is(span,strong) { color:inherit; }
 #checkout .cash-choice input { accent-color:#f1adc2; }
-#checkout .cash-choice:has(:checked) { background:#67253d; }
+#checkout .pay-choices label.cash-choice:has(:checked) { background:#67253d; border-color:#67253d; }
 .upi-choice:not(:has(:checked)) .scan-choice { display:none; }
 .upi-choice:has(:disabled[type=radio]) { opacity:.55; }
 .scan-choice,.upi-scan-card {

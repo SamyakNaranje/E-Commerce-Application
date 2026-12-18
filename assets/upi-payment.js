@@ -102,12 +102,15 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
       releaseGateway?.();
       const lateCapture=['cancelled','payment_expired'].includes(details.order_status);
       status.className = lateCapture?'upi-complete razorpay-review':'upi-complete razorpay-success';
-      const check = add(status,'span','✓');
-      check.className = 'upi-complete-mark';
-      check.setAttribute('aria-hidden','true');
+      if(lateCapture){
+        add(status,'h3','Payment received after cancellation');
+      } else {
+        const mark=add(status,'span','👍');
+        mark.className='upi-complete-mark';
+        mark.setAttribute('aria-hidden','true');
+        add(status,'h3','Payment Done & Order Placed');
+      }
       if(gateway) {
-        add(status,'strong',lateCapture?'Payment received':'Payment done');
-        add(status,'h3',lateCapture?'Payment received after cancellation':'Order successfully placed');
         const refundText={
           queued:'Full refund queued. You do not need to pay again.',
           pending:'Razorpay is processing your full refund.',
@@ -121,9 +124,7 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
           if(value){add(summary,'dt',label);add(summary,'dd',value);}
         }
       } else {
-        add(status,'strong','Payment done');
-        add(status,'h3','Order successfully placed');
-        add(status,'p',money.format(payment.AmountPaise/100)+' · Order #'+payment.OrderID);
+        add(status,'p',money.format(payment.AmountPaise/100)+(lateCapture?' · Checkout #':' · Order #')+payment.OrderID);
         if(payment.Reference)add(status,'p','Transaction reference '+payment.Reference);
         if(receipt?.verified_at)add(status,'p',new Date(receipt.verified_at).toLocaleString('en-IN'));
       }
