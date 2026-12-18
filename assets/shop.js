@@ -19,8 +19,22 @@ function switchAuthForm(signup) {
   $('login-pane').hidden = signup;
   $('signup-pane').hidden = !signup;
   clearLoginFeedback();
-  $(signup ? 'register-name' : 'login-email').focus();
+  $(signup ? (registerPhone.validity.valid?'register-name':'register-phone') : 'login-email').focus();
 }
+const registerPhone=$('register-phone');
+const registerMobileError=$('register-mobile-error');
+$('register').addEventListener('invalid',event=>{
+  if(registerPhone.validity.valid)return;
+  event.preventDefault();
+  registerMobileError.textContent=registerPhone.value?'Enter a valid 10-digit mobile number.':'Enter your mobile number.';
+  registerMobileError.hidden=false;
+  registerPhone.setAttribute('aria-invalid','true');
+  registerPhone.focus();
+},true);
+registerPhone.addEventListener('input',()=>{
+  registerMobileError.hidden=true;
+  registerPhone.removeAttribute('aria-invalid');
+});
 $('show-signup').onclick = () => switchAuthForm(true);
 $('show-login').onclick = () => switchAuthForm(false);
 const resetToken=new URLSearchParams(location.hash.slice(1)).get('reset');

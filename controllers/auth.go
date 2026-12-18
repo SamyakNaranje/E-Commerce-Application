@@ -29,8 +29,8 @@ func (a Auth) Register(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "Invalid registration details."})
 		return
 	}
-	if strings.TrimSpace(in.Email) == "" && strings.TrimSpace(in.Phone) == "" {
-		c.JSON(400, gin.H{"error": "Enter an email address or mobile number."})
+	if !phonePattern.MatchString(in.Phone) {
+		c.JSON(400, gin.H{"code":"mobile_required","error": "Enter your 10-digit mobile number."})
 		return
 	}
 	err := a.Service.Register(in.Name, in.Email, in.Password, in.ProfileAvatar, in.Phone, in.CustomerType)

@@ -760,6 +760,12 @@ function checkoutStep(stage) {
   $('guest-mobile-verified').hidden=stage!=='payment' || !guestCheckout || !guestVerification?.verified;
   step('checkout',stage==='delivery'?'Delivery details':'Payment');
   if(bag.open) $('bag-title').focus({preventScroll:true});
+  if(stage==='delivery'){
+    clearMobileError();
+    if(!checkoutPhone.validity.valid)requestAnimationFrame(()=>{
+      if(bag.open && !checkout.hidden && checkoutStage==='delivery')checkoutPhone.focus();
+    });
+  }
 }
 async function open() {
   await sync();
@@ -819,7 +825,7 @@ function updateAddressControls() {
     : guestCheckout ? ''
       : 'New addresses are saved when you continue to payment.';
   for(const field of [addressLine,addressTown,addressPin]) field.readOnly=saved;
-  checkoutPhone.readOnly=saved && homeDelivery;
+  checkoutPhone.readOnly=saved && homeDelivery && /^[0-9]{10}$/.test(selectedSavedAddress().Phone);
 }
 
 function fillAddress(address) {
@@ -1186,8 +1192,7 @@ function checkoutContact() {
     return null;
   }
   if(!/^[0-9]{10}$/.test(phone)) {
-    checkoutPhone.setCustomValidity('Enter exactly 10 digits for the mobile number.');
-    checkoutPhone.reportValidity();
+    showMobileError();
     return null;
   }
   return {recipient:name,phone};
@@ -1235,7 +1240,26 @@ async function continueToPayment() {
   }
 }
 const checkoutPhone=$('customer-phone');
+const checkoutMobileError=$('checkout-mobile-error');
+function clearMobileError(){
+  checkoutMobileError.hidden=true;
+  checkoutPhone.removeAttribute('aria-invalid');
+}
+function showMobileError(){
+  if(checkoutStage!=='delivery')checkoutStep('delivery');
+  checkoutPhone.readOnly=false;
+  checkoutMobileError.textContent=checkoutPhone.value?'Enter a valid 10-digit mobile number.':'Enter your mobile number.';
+  checkoutMobileError.hidden=false;
+  checkoutPhone.setAttribute('aria-invalid','true');
+  checkoutPhone.focus();
+}
+checkout.addEventListener('invalid',event=>{
+  if(/^[0-9]{10}$/.test(checkoutPhone.value))return;
+  event.preventDefault();
+  showMobileError();
+},true);
 checkoutPhone.addEventListener('input',()=>{
+  clearMobileError();
   checkoutPhone.value=checkoutPhone.value.replace(/[^0-9]/g,'').slice(0,10);
   checkoutPhone.setCustomValidity('');
 });
@@ -1562,6 +1586,7 @@ checkout.onsubmit=async event=>{
     if(awaitsPayment || (closed && savedMethod!=='cod'))await showOrderPayment(order,!switched && !closed);
     await sync();
   } catch (failure) {
+    if(failure.code==='mobile_required'){showMobileError();return;}
     if(failure.code==='guest_otp_required' && guestCheckout && guestVerification) {
       guestVerification.verified=false;
       guestVerification.sent=false;

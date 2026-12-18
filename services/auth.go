@@ -57,6 +57,9 @@ func validEmail(email string) bool {
 }
 
 func (a Auth) Register(name, email, password, avatar, phone, customerType string) error {
+	if !mobilePattern.MatchString(phone) {
+		return errors.New("Enter your 10-digit mobile number.")
+	}
 	return a.register(name, email, password, avatar, phone, customerType, "customer", "")
 }
 

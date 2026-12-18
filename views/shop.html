@@ -43,13 +43,14 @@
           <form id="register">
             <label for="register-name">Full name</label>
             <input id="register-name" name="name" autocomplete="name" required>
-            <p class="register-contact-note">Enter an email address or mobile number. You can add both.</p>
+            <p class="register-contact-note">Mobile number is required. Email is optional.</p>
             <label for="register-email">Email address</label>
             <input id="register-email" name="email" type="email" autocomplete="email">
             <label for="register-password">Password</label>
             <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="6" maxlength="15" pattern="(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[@#$%&amp;!])[A-Za-z0-9@#$%&amp;!]{6,15}" required>
-            <label for="register-phone">Mobile number</label>
-            <input id="register-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" pattern="[0-9]{10}" minlength="10" maxlength="10">
+            <label for="register-phone">Mobile number *</label>
+            <input id="register-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" pattern="[0-9]{10}" minlength="10" maxlength="10" required placeholder="Enter your mobile number" aria-describedby="register-mobile-error">
+            <small id="register-mobile-error" role="alert" hidden></small>
             <label for="register-type">Customer type</label>
             <select id="register-type" name="customer_type"><option value="retail">Retail</option><option value="wholesale">Wholesale</option></select>
             <label for="register-avatar">Demo profile picture</label>
@@ -128,6 +129,6 @@
   <script src="/assets/admin.js?v=online-capture-1" defer></script>
   <script src="/assets/profile.js?v=payment-finalization" defer></script>
   <script src="/assets/invoice-view.js?v=vm-brand" defer></script>
-  <script src="/assets/shop.js?v=invoice-savings-v2" defer></script>
+  <script src="/assets/shop.js?v=required-mobile-1" defer></script>
 </body>
 </html>

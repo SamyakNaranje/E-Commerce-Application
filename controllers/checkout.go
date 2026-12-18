@@ -121,7 +121,8 @@ func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Orde
   var addr models.Address
   if e:=tx.Where("id = ? AND user_id = ?",in.AddressID,uid).First(&addr).Error;e!=nil{return e}
   if !deliveryPINAllowed(addr.PostalCode) || !deliveryCityAllowed(addr.City){return errDeliveryArea}
- if !phonePattern.MatchString(addr.Phone){return errCheckoutPhone}
+  if !phonePattern.MatchString(addr.Phone){addr.Phone=in.Phone}
+  if !phonePattern.MatchString(addr.Phone){return errCheckoutPhone}
   if e:=tx.Where("postal_code = ? AND active = ?",addr.PostalCode,true).First(&area).Error;e!=nil{return e}
   var e error
   quote,e=distanceQuote(in.deliveryPoint,area.ChargePaise)
@@ -133,6 +134,7 @@ func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Orde
   contactName=recipient
   mapAddress=fmt.Sprintf("%s, %s, %s",addr.Line,addr.City,addr.PostalCode)
  }
+ if !phonePattern.MatchString(deliveryPhone){return errCheckoutPhone}
  var cart []models.CartItem
  if e:=tx.Where("user_id = ?",uid).Order("product_id ASC").Find(&cart).Error;e!=nil{return e}
  if len(cart)==0 || len(cart)>1000{return errCheckout}
@@ -202,7 +204,7 @@ func checkoutFailed(c *gin.Context, err error, method string) bool {
  var minimum minimumDeliveryOrder
  if errors.As(err,&minimum){c.JSON(409,gin.H{"error":minimum.Error()});return true}
  if errors.Is(err,errDeliveryLocation) || errors.Is(err,errDeliveryDistance) {c.JSON(409,gin.H{"error":err.Error()});return true}
- if errors.Is(err,errCheckoutPhone){c.JSON(400,gin.H{"error":"Update the saved delivery address with a 10-digit mobile number."});return true}
+ if errors.Is(err,errCheckoutPhone){c.JSON(400,gin.H{"code":"mobile_required","error":"Enter your 10-digit mobile number."});return true}
  if errors.Is(err,errDeliveryArea){c.JSON(409,gin.H{"error":deliveryAreaMessage()});return true}
  if errors.Is(err,errCheckout)||errors.Is(err,services.ErrInvalidStock)||errors.Is(err,gorm.ErrRecordNotFound){c.JSON(409,gin.H{"error":"checkout unavailable: verify cart, stock, address and coupon"});return true}
  if err!=nil{

@@ -673,7 +673,7 @@ footer p { color: var(--muted); margin: 0; }
         <p id="pickup-note" hidden>Collect your order from <span id="pickup-address">Beauty Hub</span> when it is ready. <a id="pickup-map" target="_blank" rel="noopener noreferrer" hidden>Open shop in Maps</a></p>
         <div class="checkout-fields">
           <label for="customer-name">Full name<input id="customer-name" name="customerName" autocomplete="name" readonly></label>
-          <label for="customer-phone">Mobile number<input id="customer-phone" name="customerPhone" type="tel" inputmode="numeric" autocomplete="tel-national" pattern="[0-9]{10}" minlength="10" maxlength="10" placeholder="10-digit mobile number" required></label>
+          <label for="customer-phone">Mobile number *<input id="customer-phone" name="customerPhone" type="tel" inputmode="numeric" autocomplete="tel-national" pattern="[0-9]{10}" minlength="10" maxlength="10" placeholder="Enter your mobile number" aria-describedby="checkout-mobile-error" required><small id="checkout-mobile-error" role="alert" hidden></small></label>
         </div>
         <fieldset class="address-fields" id="delivery-address">
           <legend>Delivery address</legend>
@@ -800,5 +800,5 @@ footer p { color: var(--muted); margin: 0; }
 <script src="/assets/session.js?v=security-20261213" defer></script>
 <script src="/assets/order-push.js" defer></script>
 <script src="/assets/invoice-view.js?v=vm-brand" defer></script>
-<script src="/assets/storefront.js?v=online-capture-1" defer></script>
+<script src="/assets/storefront.js?v=required-mobile-1" defer></script>
 </body></html>
