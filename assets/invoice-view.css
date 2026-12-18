@@ -1,9 +1,14 @@
 .beauty-invoice{--invoice-header:#c86a88;--invoice-header-text:#000;--invoice-table:#f6c7d6;--invoice-table-text:#762941;border:1px solid #eddce2;border-radius:.7rem;overflow:hidden;background:white;color:#302125;text-align:left}
-.beauty-invoice>header{display:flex;justify-content:space-between;align-items:flex-start;gap:.65rem;background:var(--invoice-header);color:var(--invoice-header-text);padding:1.1rem 1.2rem;border-bottom:3px solid var(--invoice-table)}
-.beauty-invoice header strong{display:block;font-size:clamp(1.4rem,4vw,2rem)}
-.beauty-invoice header span{display:block;margin-top:.3rem}
-.beauty-invoice header div:last-child{text-align:right}
-.beauty-invoice .beauty-invoice-status{display:inline-block;background:var(--invoice-table);color:var(--invoice-table-text);padding:.25rem .65rem;border-radius:1rem;font-size:.75rem;font-weight:bold}
+.beauty-invoice>header{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.4rem 1.25rem;background:var(--invoice-header);color:var(--invoice-header-text);border-bottom:3px solid var(--invoice-table);container-type:inline-size}
+.beauty-invoice .invoice-brand{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.25rem .85rem}
+.beauty-invoice .invoice-monogram{grid-row:span 2;display:grid;place-items:center;width:3.8rem;aspect-ratio:1;border-radius:50%;background:var(--invoice-table);color:var(--invoice-table-text);font:bold 1.55rem 'Times New Roman',serif}
+.beauty-invoice .invoice-brand strong{font:bold clamp(1.35rem,6cqi,2.25rem)/1 'Times New Roman',serif;color:inherit}
+.beauty-invoice .invoice-byline{font-size:.85rem;color:inherit}
+.beauty-invoice .invoice-identity{display:grid;justify-items:center;gap:.35rem;text-align:center;border-left:1px solid var(--invoice-table);padding:0 1rem 0 1.5rem;min-width:0}
+.beauty-invoice .invoice-identity small{font-size:.65rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:inherit}
+.beauty-invoice .invoice-identity b{font-size:1.15rem;overflow-wrap:anywhere;color:inherit}
+.beauty-invoice .beauty-invoice-status{background:var(--invoice-table);color:var(--invoice-table-text);padding:.25rem 1rem;border-radius:1rem;font-size:.75rem;font-weight:bold}
+@container (max-width:26rem){.beauty-invoice .invoice-monogram{display:none}.beauty-invoice .invoice-brand{grid-template-columns:1fr}.beauty-invoice .invoice-identity{padding:0 0 0 .65rem}.beauty-invoice .invoice-byline{font-size:.75rem}}
 .beauty-invoice-content{padding:1rem}
 .beauty-invoice-facts,.beauty-invoice-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin:0 0 .8rem}
 .beauty-invoice dt,.beauty-invoice-address>b,.beauty-invoice-comparison>b{color:#762941;font-weight:650}

@@ -178,11 +178,18 @@ func invoicePDF(doc invoiceDocument, palette invoicePalette) []byte {
 		pages = append(pages, page)
 		page.block(0, 728, 595, 114, palette.header)
 		page.block(0, 724, 595, 4, palette.table)
-		page.text(38, 791, 32, "F2", palette.headerText, doc.Seller)
-		page.text(38, 765, 10, "F2", palette.headerText, "SHOPPING INVOICE")
-		page.text(455, 800, 11, "F2", palette.headerText, "INVOICE / "+doc.Number)
-		page.roundedBlock(478, 759, 79, 25, 12, palette.table)
-		page.text(518-len(doc.PaymentStatus)*3, 768, 10, "F2", palette.tableText, doc.PaymentStatus)
+		// Keep the brand and invoice identifiers separate on every page.
+		page.roundedBlock(38, 755, 60, 60, 30, palette.table)
+		page.text(49, 777, 26, "F3", palette.tableText, "BH")
+		page.text(113, 786, 34, "F3", palette.headerText, doc.Seller)
+		page.text(115, 764, 12, "F1", palette.headerText, "by VM Enterprises")
+		page.block(401, 751, 1, 68, palette.table)
+		page.text(447, 811, 9, "F2", palette.headerText, "SHOPPING INVOICE")
+		numberSize := max(10, min(18, 210/max(1, len(doc.Number))))
+		page.text(489-(len(doc.Number)*556+444)*numberSize/2000, 785, numberSize, "F2", palette.headerText, doc.Number)
+		badgeWidth := max(78, 20+8*len(doc.PaymentStatus))
+		page.roundedBlock(489-badgeWidth/2, 750, badgeWidth, 22, 11, palette.table)
+		page.text(489-len(doc.PaymentStatus)*3, 757, 10, "F2", palette.tableText, doc.PaymentStatus)
 		y = 700
 		if !first {
 			return
@@ -345,7 +352,7 @@ func writeInvoicePDF(pages []string) []byte {
 	write(2, fmt.Sprintf("<< /Type /Pages /Count %d /Kids [%s] >>", len(pages), kids.String()))
 	write(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
 	write(4, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
-	write(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>")
+	write(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>")
 	for i, content := range pages {
 		id := 6 + i*2
 		write(id, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents %d 0 R >>", id+1))

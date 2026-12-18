@@ -36,7 +36,7 @@ var invoiceHTML = template.Must(template.New("invoice").Parse(`<!doctype html>
 <title>{{.Seller}} invoice {{.Number}}</title>
 <style>
 body{margin:2rem auto;width:min(92%,50rem);font:16px system-ui;color:#302125}
-header{background:#c86a88;color:#000;padding:1.3rem 1.5rem}header p,h1{margin:.25rem 0}
+header{background:#c86a88;color:#000;padding:1.3rem 1.5rem}header h1{font-family:Georgia,serif}header p,h1{margin:.25rem 0}
 h2{color:#762941;font-size:1rem;margin:1.5rem 0 .35rem}p{overflow-wrap:anywhere}
 .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.35rem 1rem;margin:1.2rem 0}
 .meta div{overflow-wrap:anywhere}.meta b{display:block}.table{overflow:auto}
@@ -46,7 +46,7 @@ th{background:#f6c4d5;color:#592538}td:first-child{overflow-wrap:anywhere}td:not
 .totals div:last-child{background:#f6c4d5;font-weight:bold}.thanks{margin-top:1.5rem;color:#762941}
 @media print{body{margin:0;width:100%}tr,.totals{break-inside:avoid}*{print-color-adjust:exact}}
 </style>
-<header><h1>{{.Seller}}</h1><p>{{.Title}} · {{.Number}}</p></header>
+<header><h1>{{.Seller}}</h1><div>by VM Enterprises</div><p>{{.Title}} · {{.Number}}</p></header>
 <div class="meta"><div><b>Order date (IST)</b>{{.OrderDate}}</div><div><b>Payment recorded (IST)</b>{{.PaidDate}}</div>
 <div><b>Payment method</b>{{.Payment}}</div>{{if .Reference}}<div><b>Transaction reference</b>{{.Reference}}</div>{{end}}{{if .Coupon}}<div><b>Coupon</b>{{.Coupon}}</div>{{end}}</div>
 <h2>{{.AddressLabel}}</h2><p>{{.Address}}</p>

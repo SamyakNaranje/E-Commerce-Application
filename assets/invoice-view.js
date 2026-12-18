@@ -10,11 +10,13 @@ function renderBeautyInvoice(doc, paper) {
   const money=value=>value?'₹'+Number(value).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
   paper.classList.add('beauty-invoice');
   const banner=add('header','',paper);
-  const brand=add('div','',banner);
+  const brand=add('div','',banner,'invoice-brand');
+  add('span','BH',brand,'invoice-monogram').setAttribute('aria-hidden','true');
   add('strong',doc.Seller,brand);
-  add('span','Shopping invoice',brand);
-  const identity=add('div','',banner);
-  add('b','Invoice / '+doc.Number,identity);
+  add('span','by VM Enterprises',brand,'invoice-byline');
+  const identity=add('div','',banner,'invoice-identity');
+  add('small','Shopping invoice',identity);
+  add('b',doc.Number,identity);
   add('span',doc.PaymentStatus,identity,'beauty-invoice-status');
   const content=add('div','',paper,'beauty-invoice-content');
   const facts=add('dl','',content,'beauty-invoice-facts');
