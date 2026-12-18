@@ -126,6 +126,7 @@ func(h Orders) transition(c *gin.Context,next,actor string){
  if executive {q=q.Where("delivery_executive_id = ? AND fulfillment = ?",shoppingUser(c),"delivery")} else if !admin {q=q.Where("user_id = ?",shoppingUser(c))}
  if e:=q.First(&o).Error;e!=nil{return e}
 
+ if actor=="guest_checkout" && o.Status!=models.OrderAwaitingPayment {return errOrderState}
  if admin && o.Fulfillment=="delivery" && (next=="shipped" || next=="delivered"){return errOrderState}
  if o.Status==next || (o.Status==models.OrderPaymentExpired && next=="cancelled"){next=o.Status;return nil}
  var p models.Payment
@@ -168,6 +169,7 @@ func(h Orders) transition(c *gin.Context,next,actor string){
  if errors.Is(err,errOrderState){c.JSON(409,gin.H{"error":"This order cannot be moved to that status."});return}
  if err!=nil{catalogError(c,err);return};c.JSON(200,gin.H{"status":next})
 }
+func(h Orders) CancelGuestCheckout(c *gin.Context){h.transition(c,"cancelled","guest_checkout")}
 func(h Orders) Cancel(c *gin.Context){h.transition(c,"cancelled","customer")}
 func(h Orders) AdminStatus(c *gin.Context){
  var in struct{Status string `json:"status" binding:"required,oneof=confirmed packed shipped delivered cancelled"`}

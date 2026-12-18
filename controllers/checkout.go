@@ -66,7 +66,7 @@ type checkoutInput struct{
  Phone string `json:"phone"`
  deliveryPoint
  Coupon string `json:"coupon" binding:"max=80"`
- Method string `json:"method" binding:"required,oneof=upi cod"`
+ Method string `json:"method" binding:"required,oneof=upi cod card wallet netbanking"`
  Key string `json:"idempotency_key" binding:"required,min=16,max=100"`
  }
 func (h Checkout) Place(c *gin.Context){
@@ -166,12 +166,12 @@ func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Orde
  if err!=nil{return fmt.Errorf("%w: %s",errCheckoutCoupon,err.Error())}
  }
  total:=subtotal-discount+quote.Charge
- if in.Method=="upi" && total>0 && upiAddress()=="" && !services.RazorpayConfigured() {return errUPIUnavailable}
+ if total>0 && in.Method!="cod" && !services.RazorpayConfigured() && (in.Method!="upi" || upiAddress()=="") {return errUPIUnavailable}
  if total==0 {in.Method="cod"}
  gateway:=""
- if in.Method=="upi" && services.RazorpayConfigured(){gateway=services.RazorpayGateway}
+ if in.Method!="cod" && services.RazorpayConfigured(){gateway=services.RazorpayGateway}
  orderStatus:="pending"
- if in.Method=="upi" {orderStatus=models.OrderAwaitingPayment}
+ if in.Method!="cod" {orderStatus=models.OrderAwaitingPayment}
  *order=models.Order{UserID:uid,CheckoutKey:in.Key,CheckoutMethod:in.Method,Status:orderStatus,TotalPaise:total,SubtotalPaise:subtotal,DiscountPaise:discount,DeliveryChargePaise:quote.Charge,CouponCode:code,Fulfillment:in.Fulfillment,DeliveryDistanceMeters:quote.DistanceMeters,DeliveryAddress:address,DeliveryPhone:deliveryPhone,ContactName:contactName}
  if guest && in.Fulfillment=="delivery" {
   order.DeliveryLatitude=in.Latitude
@@ -182,9 +182,11 @@ func placeOrder(tx *gorm.DB, in checkoutInput, u models.User, order *models.Orde
  for i:=range items{items[i].OrderID=order.ID}
  if e:=tx.Create(&items).Error;e!=nil{return e}
  if e:=tx.Create(&models.Payment{OrderID:order.ID,Method:in.Method,Status:"pending",AmountPaise:order.TotalPaise,Gateway:gateway}).Error;e!=nil{return e}
- if e:=tx.Where("user_id = ?",uid).Delete(&models.CartItem{}).Error;e!=nil{return e}
+ if guest || in.Method=="cod" {
+  if e:=tx.Where("user_id = ?",uid).Delete(&models.CartItem{}).Error;e!=nil{return e}
+ }
  message:=models.OrderPlacedMessage(order.ID)
- if order.IsPaymentReservation() {message=fmt.Sprintf("Checkout #%d is awaiting UPI payment. Your order will be placed once payment is verified.",order.ID)}
+ if order.IsPaymentReservation() {message=fmt.Sprintf("Checkout #%d is awaiting payment. Your order will be placed once payment is verified.",order.ID)}
  if e:=notifyCustomer(tx,*order,message);e!=nil{return e}
  if !order.IsPaymentReservation() && phonePattern.MatchString(order.DeliveryPhone) {
   sms:=models.NewOrderEventSMS(order.ID,models.OrderSMSPlaced,order.DeliveryPhone,order.ContactName)
@@ -204,7 +206,7 @@ func checkoutFailed(c *gin.Context, err error, method string) bool {
  if errors.Is(err,errDeliveryArea){c.JSON(409,gin.H{"error":deliveryAreaMessage()});return true}
  if errors.Is(err,errCheckout)||errors.Is(err,services.ErrInvalidStock)||errors.Is(err,gorm.ErrRecordNotFound){c.JSON(409,gin.H{"error":"checkout unavailable: verify cart, stock, address and coupon"});return true}
  if err!=nil{
-  if method=="upi" {paymentError(c,err)} else {catalogError(c,err)}
+  if method!="cod" {paymentError(c,err)} else {catalogError(c,err)}
   return true
  }
  return false

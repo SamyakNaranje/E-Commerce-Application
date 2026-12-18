@@ -159,7 +159,7 @@ async function payment(id,back=orders) {
   const detail=await api('/orders/'+id+'/payment');
   if(!view.isConnected)return;
   btn(back===notifications?'Back to notifications':'Back to orders',()=>back(),view);
-  if(detail.payment.Method==='upi'){
+  if(detail.payment.Method==='upi'||detail.payment.gateway==='razorpay'){
     const path='/orders/'+id+'/payment';
     await showUPIPaymentStatus(el('div','',view),()=>api(path),reference=>api(path+'/reference','POST',{reference}),razorpayPaymentActions(api,path));
   } else {
@@ -862,8 +862,8 @@ function initGuestTracking() {
       el('strong',handover.code,code);
     }
     el('p',orderStatusLabel(order.Status,order.Fulfillment)+' · '+money(order.TotalPaise),result);
-    el('p',(payment.Method==='upi'?'UPI':order.Fulfillment==='pickup'?'Pay at pickup':'Cash on delivery')+' · '+payment.Status,result);
-    if(payment.Method==='upi' && (reservation || ['pending','submitted','paid'].includes(payment.Status))) {
+    el('p',(payment.Method!=='cod'?onlinePaymentLabel(payment.Method):order.Fulfillment==='pickup'?'Pay at pickup':'Cash on delivery')+' · '+payment.Status,result);
+    if(payment.Method!=='cod' && (reservation || ['pending','submitted','paid'].includes(payment.Status))) {
       const path='/guest/orders/'+order.id+'/payment';
       void showUPIPaymentStatus(el('div','',result),()=>api(path),reference=>api(path+'/reference','POST',{reference}),razorpayPaymentActions(api,path));
     }

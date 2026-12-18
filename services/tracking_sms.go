@@ -67,6 +67,8 @@ func SendTrackingOTP(ctx context.Context, phone, code string, order models.Order
 		message += "\nYou have selected Cash at Pickup."
 	case payment.Method == "cod":
 		message += "\nYou have selected Cash on Delivery."
+	case payment.Gateway == RazorpayGateway:
+		message += "\nPayment via Razorpay (" + strings.ToUpper(payment.Method) + ")."
 	case payment.Method == "upi":
 		message += "\nYou have selected UPI."
 	}

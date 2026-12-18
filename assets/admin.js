@@ -109,7 +109,7 @@ function adminOrderDetails(row,details,refresh) {
       if(!details.isConnected)return;
       const {Items,...orderFields}=order;
       const paymentDetails=payment.gateway==='razorpay'?{
-        gateway:'Razorpay',method:'UPI',status:payment.Status,amount_paise:payment.AmountPaise,currency:'INR',
+        gateway:'Razorpay',method:payment.Method.toUpperCase(),status:payment.Status,amount_paise:payment.AmountPaise,currency:'INR',
         refund_status:payment.refund_status,refund_id:payment.razorpay_refund_id,
         razorpay_order_id:payment.razorpay_order_id,razorpay_payment_id:payment.razorpay_payment_id,
         bank_reference:payment.Reference?.startsWith('RAZORPAY-')?'':payment.Reference,

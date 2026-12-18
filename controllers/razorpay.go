@@ -50,7 +50,7 @@ func loadOwnedRazorpayPayment(db *gorm.DB, c *gin.Context, lock bool) (models.Or
 	if err := query.Where("order_id = ?", order.ID).First(&payment).Error; err != nil {
 		return order, payment, err
 	}
-	if payment.Gateway != services.RazorpayGateway || payment.Method != "upi" {
+	if payment.Gateway != services.RazorpayGateway || !onlineMethod(payment.Method) {
 		return order, payment, errPaymentState
 	}
 	return order, payment, nil
@@ -117,10 +117,14 @@ func razorpaySignatureValid(secret, value, signature string) bool {
 	return hmac.Equal(provided, mac.Sum(nil))
 }
 
+func onlineMethod(method string) bool {
+	return method == "upi" || method == "card" || method == "wallet" || method == "netbanking"
+}
+
 func validRazorpayPayment(order models.Order, payment models.Payment, provider services.RazorpayPayment) bool {
-	return payment.Gateway == services.RazorpayGateway && payment.Method == "upi" && payment.RazorpayOrderID != nil &&
+	return payment.Gateway == services.RazorpayGateway && onlineMethod(payment.Method) && payment.RazorpayOrderID != nil &&
 		provider.OrderID == *payment.RazorpayOrderID && services.ValidRazorpayPaymentID(provider.ID) &&
-		provider.Currency == "INR" && provider.Method == "upi" && provider.Amount > 0 &&
+		provider.Currency == "INR" && onlineMethod(provider.Method) && provider.Amount > 0 &&
 		provider.Amount == payment.AmountPaise && provider.Amount == order.TotalPaise
 }
 
@@ -181,7 +185,7 @@ func (h Payments) settleRazorpay(ctx context.Context, localOrderID uint64, provi
 		if err := saveUPITransaction(tx, payment.ID, reference, services.RazorpayGateway, upiPayerDetails{}); err != nil {
 			return err
 		}
-		updates := map[string]any{"reference": reference, "status": "paid", "razorpay_payment_id": provider.ID}
+		updates := map[string]any{"method": provider.Method, "reference": reference, "status": "paid", "razorpay_payment_id": provider.ID}
 		if expired {
 			updates["refund_status"] = "queued"
 			updates["refund_next_at"] = time.Now().UTC()

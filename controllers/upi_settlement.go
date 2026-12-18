@@ -129,17 +129,51 @@ func upiOrderPayable(status string) bool {
 	return status == models.OrderAwaitingPayment || status == "pending"
 }
 
+// Keep the cart until capture. Never deduct a replacement row added after checkout.
+func removePurchasedItems(tx *gorm.DB, order models.Order) error {
+	var items []models.OrderItem
+	if err := tx.Where("order_id = ?", order.ID).Order("product_id ASC").Find(&items).Error; err != nil {
+		return err
+	}
+	for _, item := range items {
+		var row models.CartItem
+		result := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ? AND product_id = ? AND created_at <= ?", order.UserID, item.ProductID, order.CreatedAt).Limit(1).Find(&row)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			continue
+		}
+		if row.Quantity <= item.Quantity {
+			if err := tx.Delete(&row).Error; err != nil {
+				return err
+			}
+		} else if err := tx.Model(&row).Update("quantity", row.Quantity-item.Quantity).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Promote the checkout and its payment in the same transaction. Previously placed manual orders keep their original workflow.
-func finalizePaidUPIOrder(tx *gorm.DB, order models.Order, sendPlacement bool) error {
+func finalizePaidUPIOrder(tx *gorm.DB, order models.Order, gateway bool) error {
+	sendPlacement := gateway
+	next := "pending"
 	if order.Status == models.OrderAwaitingPayment {
+		if err := removePurchasedItems(tx, order); err != nil {
+			return err
+		}
+		if gateway {
+			next = "confirmed"
+		}
 		placedAt := time.Now().UTC()
-		if err := tx.Model(&order).Updates(map[string]any{"status": "pending", "placed_at": placedAt}).Error; err != nil {
+		if err := tx.Model(&order).Updates(map[string]any{"status": next, "placed_at": placedAt}).Error; err != nil {
 			return err
 		}
-		if err := tx.Create(&models.OrderEvent{OrderID: order.ID, FromStatus: models.OrderAwaitingPayment, ToStatus: "pending"}).Error; err != nil {
+		if err := tx.Create(&models.OrderEvent{OrderID: order.ID, FromStatus: models.OrderAwaitingPayment, ToStatus: next}).Error; err != nil {
 			return err
 		}
-		order.Status = "pending"
+		order.Status = next
 		order.PlacedAt = &placedAt
 		sendPlacement = true
 	}
@@ -155,6 +189,9 @@ func finalizePaidUPIOrder(tx *gorm.DB, order models.Order, sendPlacement bool) e
 			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&sms).Error; err != nil {
 				return err
 			}
+		}
+		if next == "confirmed" {
+			return notifyCustomer(tx, order, fmt.Sprintf("Payment successful! Your Beauty Hub order #%d is confirmed.", order.ID))
 		}
 		return notifyCustomer(tx, order, fmt.Sprintf("Payment successful! Your Beauty Hub order #%d has been placed and is awaiting shop confirmation.", order.ID))
 	}
@@ -277,7 +314,7 @@ func expireUPIOrders(ctx context.Context, db *gorm.DB) error {
 	var ids []uint64
 	if err := db.WithContext(ctx).Model(&models.Payment{}).
 		Joins("JOIN orders ON orders.id=payments.order_id").
-		Where("payments.method=? AND ((payments.gateway=? AND payments.status IN ? AND payments.created_at <= ?) OR (COALESCE(payments.gateway,'')<>? AND payments.status=? AND payments.updated_at <= ?)) AND orders.status IN ?", "upi", services.RazorpayGateway, []string{"pending", "submitted"}, cutoff, services.RazorpayGateway, "pending", cutoff, []string{"pending", models.OrderAwaitingPayment}).
+		Where("payments.method IN ? AND ((payments.gateway=? AND payments.status IN ? AND payments.created_at <= ?) OR (COALESCE(payments.gateway,'')<>? AND payments.status=? AND payments.updated_at <= ?)) AND orders.status IN ?", []string{"upi", "card", "wallet", "netbanking"}, services.RazorpayGateway, []string{"pending", "submitted"}, cutoff, services.RazorpayGateway, "pending", cutoff, []string{"pending", models.OrderAwaitingPayment}).
 		Order("payments.updated_at ASC, payments.id ASC").Limit(100).Pluck("payments.order_id", &ids).Error; err != nil {
 		return err
 	}
@@ -299,7 +336,7 @@ func expireUPIOrders(ctx context.Context, db *gorm.DB) error {
 			if payment.Gateway == services.RazorpayGateway {
 				expired = (payment.Status == "pending" || payment.Status == "submitted") && !payment.CreatedAt.After(cutoff)
 			}
-			if !upiOrderPayable(order.Status) || payment.Method != "upi" || !expired {
+			if !upiOrderPayable(order.Status) || !onlineMethod(payment.Method) || !expired {
 				return nil
 			}
 			return releaseUPIReservation(tx, order, payment)
@@ -318,7 +355,7 @@ func releaseUPIReservation(tx *gorm.DB, order models.Order, payment models.Payme
 		return err
 	}
 	for _, item := range items {
-		if _, err := services.AdjustTx(tx, item.ProductID, item.Quantity, "UPI reservation expired"); err != nil {
+		if _, err := services.AdjustTx(tx, item.ProductID, item.Quantity, "Online payment reservation expired"); err != nil {
 			return err
 		}
 	}
@@ -327,7 +364,7 @@ func releaseUPIReservation(tx *gorm.DB, order models.Order, payment models.Payme
 	}
 	next := "cancelled"
 	previous := order.Status
-	message := fmt.Sprintf("Order #%d was cancelled because the UPI payment window expired.", order.ID)
+	message := fmt.Sprintf("Order #%d was cancelled because the payment window expired.", order.ID)
 	if order.Status == models.OrderAwaitingPayment {
 		next = models.OrderPaymentExpired
 		message = fmt.Sprintf("Checkout #%d expired before payment. No order was placed.", order.ID)

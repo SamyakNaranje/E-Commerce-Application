@@ -176,3 +176,29 @@
 @media (prefers-reduced-motion: reduce) {
   .upi-complete { animation: none; }
 }
+
+#secure-gateway:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:.5rem;background:white;padding:.8rem;border-radius:14px;font-size:.82rem;color:#57657b}
+#secure-gateway b {background:#f1b4ae;color:#41172a;padding:.45rem .65rem;font:italic bold 1rem Georgia,serif}
+#secure-gateway svg,#reveal-upi svg {width:1em;height:1em;vertical-align:-.15em}
+#reveal-upi svg {margin-right:.35em}
+#checkout .scan-choice {text-align:center;background:white;border-radius:0 0 14px 14px}
+#checkout .upi-apps {display:flex;flex-wrap:wrap;justify-content:center;margin:.65rem 0}
+.upi-apps i {display:grid;place-items:center;width:3.1rem;height:3.1rem;border-radius:50%;border:2px solid white;background:#dbf5ff;color:#044479;font:700 .65rem system-ui}
+.upi-apps i+i {margin-left:-.28rem;background:#582899;color:white}
+.upi-apps i:last-child {background:#e6f5ec;color:#1558ab}
+#checkout .pay-choices .gateway-choice[hidden] {display:none}
+#checkout .pay-choices label.gateway-choice {position:relative;min-height:4.4rem;background:#0b0b0c;color:white;border:2px solid transparent;border-radius:14px;gap:.6rem;cursor:pointer}
+#checkout .gateway-choice :is(strong,span,svg) {color:white}
+#checkout .gateway-choice svg {flex:none}
+#checkout .gateway-choice input {position:absolute;opacity:0;width:1px;height:1px}
+#checkout .gateway-choice:after {content:"";width:.42rem;height:.42rem;flex:none;transform:rotate(45deg);border:solid white;border-width:2px 2px 0 0}
+#checkout .pay-choices label.gateway-choice:has(:checked){background:#272426;border-color:#13ab83}
+#checkout .gateway-choice:has(:focus-visible){outline:3px solid #167869;outline-offset:2px}
+#checkout .gateway-choice:has(:checked):after {transform:rotate(45deg);height:.8rem;border-width:0 2px 2px 0;border-color:#58e5ba}
+#checkout:has(.gateway-choice :checked) #place-order {background:#111;border-radius:12px}
+.cancel-online {padding:.75rem;background:white;color:#67253d;border:1px solid #d8c1c8;border-radius:12px;cursor:pointer}
+@media(max-width:440px){
+ #checkout .pay-choices label.gateway-choice{padding:.7rem;gap:.45rem;font-size:.88rem}
+ #reveal-upi span{padding:.45rem .3rem;font-size:.75rem}
+ .upi-apps i{width:2.6rem;height:2.6rem;font-size:.55rem}
+}

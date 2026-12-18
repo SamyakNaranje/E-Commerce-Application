@@ -44,6 +44,26 @@ function loadRazorpayCheckout() {
   return razorpayCheckoutScript;
 }
 
+function onlinePaymentLabel(method){
+  return ({upi:'UPI',card:'Debit/Credit Cards',wallet:'Wallets',netbanking:'Netbanking'})[method] || 'Online payment';
+}
+
+function settleGuestCart(orderId,paid){
+  const key='bh-pending-'+orderId;
+  const snapshot=sessionStorage.getItem(key);
+  if(!snapshot)return;
+  if(paid){
+    const items=JSON.parse(snapshot);
+    const cart=JSON.parse(sessionStorage.getItem('beauty-hub-guest-cart')||'[]');
+    for(const item of items){
+      const row=cart.find(x=>x.product.id===item.product_id);
+      if(row)row.quantity-=item.quantity;
+    }
+    sessionStorage.setItem('beauty-hub-guest-cart',JSON.stringify(cart.filter(x=>x.quantity>0)));
+  }
+  sessionStorage.removeItem(key);
+}
+
 function razorpayPaymentActions(api,path,lifecycle={}) {
   return {
     start:()=>api(path+'/razorpay/start','POST',{}),
@@ -85,6 +105,8 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
   function render(details) {
     latest=details;
     const {payment} = details;
+    const method=payment.Method;
+    const label=onlinePaymentLabel(method);
     const receipt = payment.upi_transaction;
     const gateway=payment.gateway==='razorpay';
     const state = details.razorpay_available ? 'razorpay-payable' : details.upi_uri ? 'payable' : payment.Status;
@@ -120,7 +142,7 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
         add(status,'p',lateCapture?(refundText[payment.refund_status] || 'Contact Beauty Hub for refund review.'):'Your payment has been verified by Razorpay.');
         add(status,'p',money.format(payment.AmountPaise/100)).className='razorpay-paid-amount';
         const summary=add(status,'dl','');summary.className='razorpay-receipt';
-        for(const [label,value] of [[lateCapture?'Checkout number':'Order number','#'+payment.OrderID],['Payment method','UPI via Razorpay'],['Payment status','Captured'],['Refund ID',payment.razorpay_refund_id],['Razorpay payment ID',payment.razorpay_payment_id],['Bank reference / UTR',payment.Reference?.startsWith('RAZORPAY-')?'':payment.Reference],['Verified on',receipt?.verified_at?new Date(receipt.verified_at).toLocaleString('en-IN'):'']]) {
+        for(const [label,value] of [[lateCapture?'Checkout number':'Order number','#'+payment.OrderID],['Payment method',label+' via Razorpay'],['Payment status','Captured'],['Refund ID',payment.razorpay_refund_id],['Razorpay payment ID',payment.razorpay_payment_id],['Bank reference / UTR',payment.Reference?.startsWith('RAZORPAY-')?'':payment.Reference],['Verified on',receipt?.verified_at?new Date(receipt.verified_at).toLocaleString('en-IN'):'']]) {
           if(value){add(summary,'dt',label);add(summary,'dd',value);}
         }
       } else {
@@ -130,12 +152,14 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
       }
       if(!status.dataset.reported){
         status.dataset.reported='true';
+        settleGuestCart(payment.OrderID,!lateCapture);
         razorpay?.onPaid?.(details);
       }
       return;
     }
     status.className = 'upi-waiting';
     if(state==='cancelled') {
+      settleGuestCart(payment.OrderID,false);
       finished = true;
       if(activeCheckout && typeof activeCheckout.close==='function') {
         try {activeCheckout.close();} catch { /* The local payment reservation has expired. */ }
@@ -169,12 +193,12 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
     } else if(state==='razorpay-payable' && razorpay) {
       status.className='upi-waiting';
       const card=add(content,'div','');card.className='razorpay-pay-card';
-      add(card,'span','UPI · Razorpay').className='razorpay-pay-label';
+      add(card,'span',label+' via Razorpay').className='razorpay-pay-label';
       add(card,'h3',money.format(payment.AmountPaise/100)).className='razorpay-pay-amount';
-      add(card,'p','Checkout #'+payment.OrderID+' · Secure UPI checkout via Razorpay');
-      const pay=add(card,'button','Pay with UPI');
+      add(card,'p','Checkout #'+payment.OrderID+' · Secure checkout via Razorpay');
+      const pay=add(card,'button','Pay with '+label);
       pay.type='button';pay.className='button full razorpay-pay-button';
-      add(card,'p','Scan the dynamic QR code or pay with your UPI app on your phone.').className='razorpay-pay-hint';
+      if(method==='upi')add(card,'p','Scan the dynamic QR code or pay with your UPI app on your phone.').className='razorpay-pay-hint';
       pay.onclick=async()=>{
         if(gatewayBusy||finished)return;
         gatewayBusy=true;pay.disabled=true;feedback.textContent='';
@@ -182,7 +206,7 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
         const release=()=>{
           if(!gatewayBusy)return;
           gatewayBusy=false;activeCheckout=undefined;releaseGateway=undefined;
-          pay.disabled=false;pay.textContent='Pay with UPI';razorpay.afterClose?.();
+          pay.disabled=false;pay.textContent='Pay with '+label;razorpay.afterClose?.();
         };
         releaseGateway=release;
         try {
@@ -198,7 +222,7 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
             name:'Beauty Hub', description:'Checkout #'+payment.OrderID, timeout:order.timeout,
             prefill:{name:order.name||'',contact:order.contact?'+91'+order.contact:''},
             theme:{color:'#762941'},
-            config:{display:{blocks:{upi:{name:'Pay using UPI',instruments:[{method:'upi'}]}},sequence:['block.upi'],preferences:{show_default_blocks:false}}},
+            config:{display:{blocks:{chosen:{name:'Pay using '+label,instruments:[{method}]}},sequence:['block.chosen'],preferences:{show_default_blocks:false}}},
             handler:async response=>{
               if(finished){release();return;}
               feedback.textContent='Verifying your payment…';
@@ -268,6 +292,26 @@ function showUPIPaymentStatus(parent, load, submitReference, razorpay) {
     }
     const check = add(content,'button','Check payment status');
     check.type = 'button';
+    if(razorpay?.cancel && state==='razorpay-payable'){
+      const cancel=add(content,'button','Cancel payment & return to cart');
+      cancel.type='button';
+      cancel.className='cancel-online';
+      cancel.onclick=async()=>{
+        if(gatewayBusy||finished)return;
+        cancel.disabled=true;
+        payLock(true);
+        try {
+          if(latest.razorpay_order_started){
+            const result=await razorpay.status();
+            if(result.status!=='pending'){await refresh(true);return;}
+          }
+          await razorpay.cancel();
+          finished=true;
+        } catch(error){feedback.textContent=error.message;await refresh(true);}
+        finally{cancel.disabled=false;payLock(false);}
+      };
+      function payLock(value){const btn=content.querySelector('.razorpay-pay-card button');if(btn)btn.disabled=value;}
+    }
     check.className='button full razorpay-check-button';
     check.onclick = async()=>{
       if(gateway && razorpay && latest.razorpay_order_started) {

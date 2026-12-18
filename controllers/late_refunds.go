@@ -49,7 +49,7 @@ func processLateRefund(ctx context.Context, db *gorm.DB, payment models.Payment)
 	if err := db.First(&order, payment.OrderID).Error; err != nil {
 		return err
 	}
-	if (order.Status != models.OrderPaymentExpired && order.Status != "cancelled") || payment.Method != "upi" || payment.AmountPaise != order.TotalPaise {
+	if (order.Status != models.OrderPaymentExpired && order.Status != "cancelled") || !onlineMethod(payment.Method) || payment.AmountPaise != order.TotalPaise {
 		return errPaymentState
 	}
 	lease := time.Now().UTC().Add(2 * time.Minute).Truncate(time.Second)

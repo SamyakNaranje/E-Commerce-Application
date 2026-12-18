@@ -448,7 +448,7 @@ footer p { color: var(--muted); margin: 0; }
   #top, #shop, #collections, #delivery, #shop-heading { scroll-margin-top: 12rem; }
 }
 </style>
-  <link rel="stylesheet" href="/assets/motion.css?v=payment-confirmation">
+  <link rel="stylesheet" href="/assets/motion.css?v=online-capture-1">
   
   
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/catalog/catalog-14545b9fd23e2fad.png">
@@ -734,14 +734,18 @@ footer p { color: var(--muted); margin: 0; }
         </dl>
         <fieldset class="payment-options pay-choices">
           <legend>Payment method</legend>
+          <div id="secure-gateway" hidden><b>Beauty Hub</b><span>Secured by Razorpay <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M5 10h14v11H5z M8 10V7a4 4 0 018 0v3"/></svg></span></div>
           <div class="upi-choice">
             <label><input type="radio" name="paymentMethod" value="upi" checked><span id="upi-label">UPI</span><strong id="upi-price"></strong></label>
             <div class="scan-choice">
-              <button type="button" id="reveal-upi"><span>Show QR</span></button>
-              <div><strong>Scan with any UPI app</strong><p>Google Pay · PhonePe · Paytm</p><small id="upi-provider"></small></div>
+              <button type="button" id="reveal-upi"><span><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z M15 12a3 3 0 11-6 0 3 3 0 016 0"/></svg>Show QR</span></button>
+              <div><strong>Scan the QR using any UPI app</strong><p class="upi-apps"><i>Paytm</i><i>PhonePe</i><i>G Pay</i></p><small id="upi-provider"></small></div>
             </div>
           </div>
           <label class="cash-choice"><input type="radio" name="paymentMethod" value="cash"><span id="cash-label">Cash on delivery</span><strong id="cash-price"></strong></label>
+          <label class="gateway-choice" hidden><input type="radio" name="paymentMethod" value="card" disabled><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6h20v13H2z M2 10h20 M6 15h4"/></svg><span>Debit/Credit Cards</span><strong></strong></label>
+          <label class="gateway-choice" hidden><input type="radio" name="paymentMethod" value="wallet" disabled><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M20 8H3V5l15-2v5 M3 8v12h18V8h-1 M21 12h-6v4h6"/></svg><span>Wallets</span><strong></strong></label>
+          <label class="gateway-choice" hidden><input type="radio" name="paymentMethod" value="netbanking" disabled><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M2 9l10-6 10 6H2z M5 12v6 M12 12v6 M19 12v6 M2 21h20"/></svg><span>Netbanking</span><strong></strong></label>
         </fieldset>
         <p id="upi-unavailable" hidden>UPI is currently unavailable. You can pay with cash.</p>
       </div>
@@ -792,9 +796,9 @@ footer p { color: var(--muted); margin: 0; }
   </dialog>
   <p class="toast" id="shop-status" role="status" aria-atomic="true"></p>
 <script src="/assets/qrcode.js" defer></script>
-<script src="/assets/upi-payment.js?v=payment-confirmation" defer></script>
+<script src="/assets/upi-payment.js?v=online-capture-1" defer></script>
 <script src="/assets/session.js?v=security-20261213" defer></script>
 <script src="/assets/order-push.js" defer></script>
 <script src="/assets/invoice-view.js" defer></script>
-<script src="/assets/storefront.js?v=four-digit-otp" defer></script>
+<script src="/assets/storefront.js?v=online-capture-1" defer></script>
 </body></html>
